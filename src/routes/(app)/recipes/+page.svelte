@@ -12,7 +12,6 @@
 	import { onSuccess } from '$lib/client/enhance';
 
 	let { data, form } = $props();
-	const f = $derived(form);
 
 	/** The current URL with one repeated `key=value` pair removed, and `page` dropped. */
 	function withoutHref(key: string, value: string) {
@@ -196,8 +195,8 @@
 		'this household'}. Adding a recipe to a category shares it with the household."
 	onclose={() => (deleteConfirm = null)}
 >
-	{#if f?.message}
-		<Alert class="mb-3" kind="error">{f.message}</Alert>
+	{#if form?.message}
+		<Alert class="mb-3" kind="error">{form.message}</Alert>
 	{/if}
 	<ul class="card overflow-hidden">
 		{#each data.categories as c (c.id)}

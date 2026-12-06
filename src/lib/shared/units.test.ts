@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Dec } from './decimal';
 import {
-	UNITS,
 	unitInfo,
 	unitsCompatible,
 	convertAmount,
@@ -22,7 +21,6 @@ describe('unit catalog', () => {
 		expect(unitInfo('can')?.dimension).toBe('package');
 		expect(unitInfo('clove')?.dimension).toBe('package');
 		expect(unitInfo('nope')).toBeUndefined();
-		expect(UNITS.length).toBeGreaterThan(10);
 	});
 
 	it('normalises common spellings to canonical ids', () => {

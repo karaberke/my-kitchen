@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
+import {
+	groceryBatches,
+	groceryLists,
+	groceryLines,
+	purchaseAllocations
+} from '$lib/server/db/schema';
+import { createLot, insertEvent } from '$lib/server/inventory';
 import { catalogIngredientId, createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
 import { addStock, getHistory, getPantryOverview } from '$lib/server/pantry';
 import { finishCooking, previewCooking } from '$lib/server/cooking';
-import {
-	addBatch,
-	createList,
-	getListDetail,
-	recordPurchase,
-	startShopping
-} from '$lib/server/grocery';
 import { undoEvent } from '$lib/server/undo';
 import { ReviewConflict } from '$lib/server/errors';
 import { createRecipe, updateRecipe, getRecipeDetail } from '$lib/server/recipes';
@@ -165,16 +166,27 @@ describe('cooking, planned batches and undo', () => {
 			expiresOn: null,
 			note: ''
 		});
-		const listId = await createList(alice.ctx, 'Plan');
-		const { batchId } = await addBatch(alice.ctx, {
-			listId,
-			recipeId: recipe,
-			servings: d(4),
-			clientKey: 'k',
-			includeOptional: []
-		});
-		let detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		await startShopping(alice.ctx, { listId, expectedRevision: detail.revision });
+		const [trip] = await db
+			.insert(groceryLists)
+			.values({
+				householdId: alice.householdId,
+				name: 'Earlier trip',
+				status: 'shopping'
+			})
+			.returning();
+		const [batch] = await db
+			.insert(groceryBatches)
+			.values({
+				listId: trip.id,
+				recipeId: recipe,
+				recipeTitle: 'Roast',
+				recipeRevision: 1,
+				servings: '4',
+				baseServings: '4',
+				clientKey: 'earlier-trip'
+			})
+			.returning();
+		const batchId = batch.id;
 
 		// an unrelated cooking event first
 		const preview0 = await previewCooking(db, alice.ctx, recipe, d(1));
@@ -229,19 +241,18 @@ describe('cooking, planned batches and undo', () => {
 		});
 		expect(cook.result.plannedServingsFulfilled).toBe('2');
 		expect(cook.result.unplannedServings).toBe('0');
-		detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		expect(detail.batches[0].remainingServings).toBe('2');
-		expect(detail.batches[0].status).toBe('planned');
+		expect((await previewCooking(db, alice.ctx, recipe, d(2))).batches[0].remainingServings).toBe(
+			'2'
+		);
 		expect(await chickenTotal(alice.householdId)).toBe('700');
 
-		// an unrelated purchase after cooking
-		await recordPurchase(alice.ctx, {
+		// A later stock addition must survive undo of the cook.
+		await addStock(alice.ctx, {
 			operationId: opId(),
-			listId,
-			lineId: detail.lines[0].id,
-			bought: { quantity: d(300), unit: 'g' },
-			ingredientId: null,
+			ingredientId: chicken,
 			newIngredientName: null,
+			quantity: d(300),
+			unit: 'g',
 			location: '',
 			expiresOn: null,
 			note: ''
@@ -251,8 +262,9 @@ describe('cooking, planned batches and undo', () => {
 		// undo the cooking: only the 200 g delta and 2 servings come back
 		await undoEvent(alice.ctx, { operationId: opId(), eventId: cook.result.eventId });
 		expect(await chickenTotal(alice.householdId)).toBe('1200');
-		detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		expect(detail.batches[0].remainingServings).toBe('4');
+		expect((await previewCooking(db, alice.ctx, recipe, d(4))).batches[0].remainingServings).toBe(
+			'4'
+		);
 		const history = await getHistory(db, alice.householdId, null);
 		const otherEvent = history.items.find((e) => e.id === other.result.eventId)!;
 		expect(otherEvent.reversedByEventId).toBeNull();
@@ -281,69 +293,60 @@ describe('cooking, planned batches and undo', () => {
 		});
 		expect(cook2.result.plannedServingsFulfilled).toBe('4');
 		expect(cook2.result.unplannedServings).toBe('1');
-		detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		expect(detail.batches[0].status).toBe('fulfilled');
+		expect((await previewCooking(db, alice.ctx, recipe, d(4))).batches).toHaveLength(0);
 		expect(await chickenTotal(alice.householdId)).toBe('1200');
 	});
 
-	it('undoing a purchase that was already consumed produces a review conflict, and idempotent retries replay', async () => {
+	it('undoes stock and line credits from a purchase recorded before household checklists', async () => {
 		const alice = await createUser('Alice');
 		const chicken = await catalogIngredientId('chicken breast');
-		const recipe = await makeChickenRecipe(alice, 'Roast', '400', 4);
-		const listId = await createList(alice.ctx, 'Plan');
-		await addBatch(alice.ctx, {
-			listId,
-			recipeId: recipe,
-			servings: d(4),
-			clientKey: 'k',
-			includeOptional: []
-		});
-		let detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		await startShopping(alice.ctx, { listId, expectedRevision: detail.revision });
-		detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		const purchase = await recordPurchase(alice.ctx, {
-			operationId: opId(),
-			listId,
-			lineId: detail.lines[0].id,
-			bought: { quantity: d(500), unit: 'g' },
-			ingredientId: null,
-			newIngredientName: null,
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
-		const preview = await previewCooking(db, alice.ctx, recipe, d(4));
-		await finishCooking(alice.ctx, {
-			operationId: opId(),
-			recipeId: recipe,
-			expectedRecipeRevision: preview.revision,
-			servings: d(4),
-			batchId: null,
-			items: [
-				{
-					position: 0,
-					mode: 'deduct',
+		const { eventId, lineId } = await db.transaction(async (tx) => {
+			const [trip] = await tx
+				.insert(groceryLists)
+				.values({
+					householdId: alice.householdId,
+					name: 'Earlier trip',
+					status: 'completed'
+				})
+				.returning();
+			const [line] = await tx
+				.insert(groceryLines)
+				.values({
+					listId: trip.id,
+					kind: 'manual',
+					name: 'Chicken',
 					ingredientId: chicken,
-					allocations: [
-						{
-							lotId: purchase.result.lotId!,
-							amount: d(400),
-							expectedRevision: preview.items[0].suggestions[0].revision
-						}
-					],
-					note: ''
-				}
-			]
+					targetAmount: '500',
+					purchasedAmount: '500',
+					unit: 'g',
+					status: 'purchased'
+				})
+				.returning();
+			const eventId = await insertEvent(tx, {
+				householdId: alice.householdId,
+				actorUserId: alice.id,
+				actorName: alice.name,
+				groceryListId: trip.id,
+				kind: 'purchase',
+				summary: 'Bought chicken'
+			});
+			await createLot(tx, {
+				eventId,
+				householdId: alice.householdId,
+				ingredientId: chicken,
+				quantity: d(500),
+				unit: 'g',
+				location: '',
+				expiresOn: null,
+				note: ''
+			});
+			await tx.insert(purchaseAllocations).values({ eventId, lineId: line.id, amount: '500' });
+			return { eventId, lineId: line.id };
 		});
-		const err = await undoEvent(alice.ctx, {
-			operationId: opId(),
-			eventId: purchase.result.eventId!
-		}).catch((e) => e);
-		expect(err).toBeInstanceOf(ReviewConflict);
-		expect(err.review.reason).toBe('consumed');
-		expect(await chickenTotal(alice.householdId)).toBe('100');
-		detail = await getListDetail(db, alice.householdId, listId, alice.id);
-		expect(detail.lines[0].purchasedAmount).toBe('500');
+		await undoEvent(alice.ctx, { operationId: opId(), eventId });
+		expect(await chickenTotal(alice.householdId)).toBe('0');
+		const [line] = await db.select().from(groceryLines).where(eq(groceryLines.id, lineId));
+		expect(line).toMatchObject({ purchasedAmount: '0.000000', status: 'pending' });
 	});
 
 	it('editing a recipe after cooking preserves the event snapshot', async () => {

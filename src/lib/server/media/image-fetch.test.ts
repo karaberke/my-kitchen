@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AppError } from '../errors';
-import { fetchImageBytes } from './image-fetch';
+import { failure } from '../../../../tests/helpers/app-error';
+import { redirect, queue } from '../../../../tests/helpers/fetch';
+import { fetchImageBytes, type FetchImageOptions } from './image-fetch';
 
 /** A 1x1 GIF is the smallest thing that is genuinely an image. */
 const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -12,33 +13,7 @@ function image(bytes: Buffer = PIXEL, headers: Record<string, string> = {}): Res
 	});
 }
 
-function redirect(location: string, status = 301): Response {
-	return new Response(null, { status, headers: { location } });
-}
-
-/** A fetch that answers from a queue and records the URLs it was asked for. */
-function queue(...responses: Response[]) {
-	const asked: string[] = [];
-	const impl = async (url: string) => {
-		asked.push(url);
-		const next = responses.shift();
-		if (!next) throw new Error(`no queued response for ${url}`);
-		return next;
-	};
-	return { impl, asked };
-}
-
-const opts = (extra: Record<string, unknown> = {}) => ({ maxBytes: 1000, ...extra });
-
-async function failure(run: Promise<unknown>): Promise<AppError> {
-	try {
-		await run;
-	} catch (err) {
-		if (err instanceof AppError) return err;
-		throw err;
-	}
-	throw new Error('expected a failure');
-}
+const opts = (extra: Partial<FetchImageOptions>) => ({ maxBytes: 1000, ...extra });
 
 describe('fetchImageBytes', () => {
 	it('returns the bytes of the picture', async () => {

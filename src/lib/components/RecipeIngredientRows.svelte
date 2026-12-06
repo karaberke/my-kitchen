@@ -1,24 +1,16 @@
 <script lang="ts" module>
-	import type { RecipeFormInput } from '$lib/shared/recipe-input';
+	import type { RecipeIngredientInput } from '$lib/shared/recipe-input';
 
-	export interface IngredientRow {
+	export interface IngredientRow extends RecipeIngredientInput {
 		key: number;
-		name: string;
-		ingredientId: string | null;
 		identityLabel: string | null;
-		createIdentity: boolean;
 		proposed: boolean;
-		amount: string;
-		unit: string;
-		preparation: string;
-		group: string;
-		optional: boolean;
 	}
 
 	let seq = 0;
 	/** A row from stored recipe data; `identityLabels` names the linked ingredients. */
 	export const rowFrom = (
-		i: RecipeFormInput['ingredients'][number] & { createIdentity?: boolean },
+		i: RecipeIngredientInput,
 		identityLabels: Record<string, string>
 	): IngredientRow => ({
 		key: ++seq,

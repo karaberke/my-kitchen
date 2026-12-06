@@ -5,13 +5,15 @@ This note explains the choices that are not obvious from the code.
 
 ## Ownership and isolation
 
-- **Recipes belong to a user.** They are private unless the owner shares them
-  with a household they belong to (`recipe_share`). Members of that household
-  can view and duplicate; only the owner edits. Unsharing or removing a member
+- **Recipes belong to a user.** Creating or duplicating a recipe shares it with the
+  author's active household (`recipe_share`). Without a share, only the author
+  can access it. Members of a household with a share
+  can view, edit and duplicate the shared recipe. The owner controls sharing,
+  archiving and deletion. Unsharing or removing a member
   cuts access on the next request because every load, action and media request
   re-checks the database (`assertMember`, `recipeReadableBy`), never a cached
   claim.
-- **Pantry stock and grocery lists belong to a household.** A user can belong to
+- **Each household owns its pantry stock and one grocery checklist.** A user can belong to
   several households; the active one is a per-user preference that is repaired
   automatically if membership disappears.
 - **Ingredient identities** come from a read-only shared catalog (owner null)
@@ -19,6 +21,10 @@ This note explains the choices that are not obvious from the code.
   catalog rows and the caller's own rows. A shared recipe carries its custom
   ingredient names by value (the recipe row stores `name`), so members see the
   recipe without gaining a way to enumerate the owner's other identities.
+  Pantry additions and grocery purchases resolve typed names against the same
+  canonical names and curated aliases before creating a private ingredient.
+  A member can reuse the identity already linked to the household's grocery
+  line or confirmed barcode. A replacement must be visible to that member.
 - **Origin handling**: `ORIGIN` is the single source of truth for CSRF and
   auth trusted origins in production. When it is empty (Cloudflare quick tunnel
   with a random hostname) the app trusts the origin of each request as
@@ -73,39 +79,25 @@ This note explains the choices that are not obvious from the code.
   stay in stored units, because there the unit is a contract for purchase
   crediting and lot matching rather than something being read off a page.
 
-## Grocery snapshots
+## Household grocery checklist
 
-A list moves `draft → shopping → completed`.
+Each household has one checklist. Its database constraint and the household row
+lock allow two members to open their first list at the same time. On first use,
+outstanding items from earlier open lists carry over. The original rows remain
+available to purchase history and undo.
 
-- A **draft** stores planned batches (recipe id, title, revision, base
-  servings, requested servings, and a snapshot of the requirements). The draft
-  is recalculated from scratch whenever it changes: aggregate every batch's
-  remaining demand first, then subtract current pantry once per line. Manual
-  lines keep their own requested amount and are only pantry-subtracted when the
-  user asks. The draft records the household pantry revision the preview used.
-- **Start shopping** locks the household row, compares the recorded pantry
-  revision and each batch's recipe revision with the current ones, and if any
-  moved it commits a fresh preview and returns a review conflict instead of
-  committing stale targets. Only when everything matches do the suggested
-  amounts become committed purchase targets and the list becomes `shopping`.
-  Live recipe data is checked against the acting user's current access, including
-  shares through any household they belong to, as when adding a batch. A deleted,
-  inaccessible, inactive or incomplete source keeps its historical snapshot;
-  it exposes no live revision or recipe link and does not prevent shopping.
-- During shopping `remaining = max(0, target − net credited purchases)`. A
-  purchase adds the full bought amount to the pantry as a new lot and credits
-  the line once (converted to the line unit when possible). The pantry is never
-  subtracted again. Deliberate remaining-target edits set
-  `target = credited + new remaining` with a revision check. Recipe-derived
-  targets are never recalculated automatically; more recipes go into a new
-  draft.
-- **Complete trip** only stamps the list with `completed` and `completed_at`; it
-  moves no stock. Therefore the stamp can be removed again: **Reopen trip**
-  (also offered as `Undo` in the toast right after completion) puts the list
-  back into `shopping` with a revision check, and keeps every target, credit and
-  pantry lot as it is. This exists because completion is one click with no
-  confirmation, and an accidental click must not end a trip for good.
-- Separate lists do not reserve stock from each other; the UI says so.
+Members can add an item by name alone, with a quantity, with a unit, or with
+both. Pending items are grouped by shopping aisle. A household’s saved choice
+for an item name takes precedence over its catalog aisle. Unrecognized items
+appear in Other. Changing an aisle in the list editor also updates matching
+pending items and applies the next time a member adds that name.
+Both aisle lookup and purchasing match the complete grocery name or a curated
+alias, including qualifiers such as the “powder” in “milk (powder)”.
+
+Checking off an item records a pantry purchase. The purchase uses 1 for an
+omitted quantity and pieces for an omitted unit. The checklist keeps the
+fields as entered. Unchecking reverses the purchase only while the purchased
+stock is available. Removing an item preserves its purchase history.
 
 ## Transaction invariants
 
@@ -116,8 +108,8 @@ Every purchase, cooking action, correction, waste and undo:
    a payload fingerprint before doing anything else. A retry with the same id
    and payload returns the stored result; the same id with a different payload
    is rejected with 409. Concurrent retries block on the primary key.
-3. Locks in a fixed order: household row (which also bumps the revision
-   counters), then affected lots ordered by id `FOR UPDATE`. Lot quantity
+3. Locks the household row before any affected lots, which it locks by id
+   `FOR UPDATE`. Only changed domains advance their revision counters. Lot quantity
    updates are guarded (`quantity + delta >= 0`) and a `CHECK` constraint
    backs them up.
 4. Writes the event, the append-only movements (with balance after), the lot
@@ -241,9 +233,11 @@ them hourly (and once at start-up):
 The grace period matters: a sweep that ran immediately would race a review form
 the user still has open. Nothing referenced is ever a candidate.
 Media cleanup locks a bounded batch of candidate rows with `SKIP LOCKED`, then
-checks references in a fresh statement before deleting database rows. Attachment
-claims hold their parent row lock through the reference write, and duplicating
-a recipe holds a shared source-row lock while copying its image reference.
+checks references in a fresh statement before deleting database rows. Reviewed
+imports and assistant drafts claim an owned source file in the transaction that
+creates the recipe. The transaction holds the attachment's row lock through
+commit. Duplicating a recipe holds a shared source-row lock while copying its
+image reference.
 Physical objects are deleted only after the database transaction commits.
 
 ## Barcode scanning

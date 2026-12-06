@@ -4,11 +4,7 @@ import { db } from '$lib/server/db';
 import { createUser, recipeInput, resetDb, type TestUser } from './helpers';
 import { createRecipe } from '$lib/server/recipes';
 import { cleanupOperations } from '$lib/server/operations';
-import {
-	attachToRecipe,
-	cleanupUnreferencedAttachments,
-	storeAttachment
-} from '$lib/server/media/attachments';
+import { cleanupUnreferencedAttachments, storeAttachment } from '$lib/server/media/attachments';
 import { cleanupUnreferencedImages } from '$lib/server/media/images';
 import { images, operations, recipeAttachments, recipes } from '$lib/server/db/schema';
 
@@ -32,11 +28,12 @@ describe('sweep', () => {
 			filename: 'kept.html',
 			kind: 'html'
 		});
-		const recipeId = await createRecipe(
+		await createRecipe(
 			alice.id,
-			recipeInput({ title: 'Has a source', ingredients: [] })
+			recipeInput({ title: 'Has a source', ingredients: [] }),
+			null,
+			kept
 		);
-		await attachToRecipe(db, alice.id, recipeId, kept);
 
 		// Backdate both past the grace window.
 		await db

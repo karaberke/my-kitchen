@@ -4,6 +4,7 @@ import { db } from '$lib/server/db';
 import { barcodeLinks, barcodeMisses, barcodeProducts } from '$lib/server/db/schema';
 import { catalogIngredientId, createUser, d, opId, resetDb } from './helpers';
 import { addStock, getPantryOverview } from '$lib/server/pantry';
+import { createCustomIngredient } from '$lib/server/ingredients';
 import { acceptInvite, createInvite } from '$lib/server/households';
 import { lookupBarcode, resetBarcodeInFlight } from '$lib/server/barcode/lookup';
 import { suggestionFor } from '$lib/server/barcode/suggest';
@@ -166,7 +167,7 @@ describe('barcode save', () => {
 	const addScanned = async (
 		ctx: Awaited<ReturnType<typeof createUser>>['ctx'],
 		ingredientId: string,
-		options: { operationId?: string; packageCount?: number; per?: string } = {}
+		options: { operationId?: string; packageCount?: number; per?: string; gtin?: string } = {}
 	) => {
 		const per = Dec.from(options.per ?? '500');
 		const total = pantryAmount({ amount: per, unit: 'g' }, options.packageCount ?? 1);
@@ -181,7 +182,7 @@ describe('barcode save', () => {
 			expiresOn: null,
 			note: '',
 			barcode: {
-				gtin: GTIN,
+				gtin: options.gtin ?? GTIN,
 				displayName: 'Creamy peanut butter',
 				brand: 'Acme',
 				packageQuantity: per,
@@ -205,6 +206,33 @@ describe('barcode save', () => {
 		const group = overview.groups.find((g) => g.ingredientId === chicken);
 		expect(group?.lots).toHaveLength(1);
 		expect(Dec.from(group!.lots[0].quantity).toString()).toBe('1000');
+	});
+
+	it('confirms another member’s saved barcode identity only for that household and GTIN', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await acceptInvite(bob.id, (await createInvite(db, alice.id, alice.householdId)).token);
+		const bobInHousehold = { ...bob.ctx, householdId: alice.householdId };
+		const linked = await createCustomIngredient(db, alice.id, 'Family peanut blend');
+		const other = await createCustomIngredient(db, alice.id, 'Family almond blend');
+		await addScanned(alice.ctx, linked.id);
+		await addScanned(alice.ctx, other.id, { gtin: identity('4006381333931').gtin });
+
+		const scan = await lookupBarcode(identity(), alice.householdId, []);
+		const { ingredientId } = suggestionFor(scan);
+		expect(ingredientId).toBe(linked.id);
+		if (!ingredientId) throw new Error('Expected a saved ingredient');
+		await expect(addScanned(bob.ctx, ingredientId)).rejects.toMatchObject({ status: 400 });
+		await expect(addScanned(bobInHousehold, other.id)).rejects.toMatchObject({ status: 400 });
+
+		const saved = await addScanned(bobInHousehold, ingredientId);
+		expect(saved.result.ingredientId).toBe(linked.id);
+		const pantry = await getPantryOverview(db, alice.householdId, {
+			q: '',
+			location: null,
+			filter: 'all'
+		});
+		expect(pantry.groups.find((group) => group.ingredientId === linked.id)?.lots).toHaveLength(2);
 	});
 
 	it('recognises the product next time, without asking any provider', async () => {

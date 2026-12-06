@@ -4,7 +4,6 @@ import { db } from '$lib/server/db';
 import { requireUserApi } from '$lib/server/access';
 import { AppError } from '$lib/server/errors';
 import { resolveIngredientNames } from '$lib/server/ingredient-match';
-import { attachToRecipe } from '$lib/server/media/attachments';
 import { saveRecipeInput } from '$lib/server/recipe-form';
 import type { RecipeFormInput } from '$lib/shared/recipe-input';
 import { claimLlmCall } from './client';
@@ -172,13 +171,12 @@ async function saveDraft(
 	attachmentId: string | null
 ): Promise<{ ok: true; recipeId: string } | { ok: false; message: string }> {
 	const draft = await asDraft(userId, input);
-	let saved = await saveRecipeInput(userId, draft, null, null);
+	let saved = await saveRecipeInput(userId, draft, { attachmentId });
 	// A picture that cannot be fetched must not cost the recipe.
 	if (!saved.ok && saved.data.errors.image && draft.imageUrl)
-		saved = await saveRecipeInput(userId, { ...draft, imageUrl: '' }, null, null);
+		saved = await saveRecipeInput(userId, { ...draft, imageUrl: '' }, { attachmentId });
 	if (!saved.ok)
 		return { ok: false, message: saved.status === 400 ? DRAFT_NOT_SAVED : saved.data.message };
-	if (attachmentId) await attachToRecipe(db, userId, saved.recipeId, attachmentId);
 	return saved;
 }
 

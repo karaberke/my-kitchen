@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { actionError, formText, formTextOrNull, guard } from '$lib/server/http';
+import { actionError, formText, guard } from '$lib/server/http';
 import type { Actions, PageServerLoadEvent } from './$types';
 import { db } from '$lib/server/db';
 import { assertMember, householdActor, requireUser } from '$lib/server/access';
@@ -17,12 +17,8 @@ import {
 	listCategories,
 	recipeCategoryIds,
 	recipeSharedWith,
-	setRecipeCategory,
-	type CategoryView
+	setRecipeCategory
 } from '$lib/server/recipe-categories';
-import { addBatchesToDraft, getCurrentList } from '$lib/server/grocery';
-import { parsePositiveAmount } from '$lib/shared/amount-parse';
-import { randomUUID } from 'node:crypto';
 import { llmEnabled } from '$lib/server/llm/client';
 
 export const load = guard(async (event: PageServerLoadEvent) => {
@@ -34,24 +30,15 @@ export const load = guard(async (event: PageServerLoadEvent) => {
 	if (householdId) await assertMember(db, householdId, user.id);
 	const recipeId = event.params.id;
 	// The household reads only reach the page when the recipe read succeeds.
-	const [recipe, currentList, categories, categoryIds, sharedWithActive]: [
-		Awaited<ReturnType<typeof getRecipeDetail>>,
-		Awaited<ReturnType<typeof getCurrentList>>,
-		CategoryView[],
-		string[],
-		boolean
-	] = await Promise.all([
+	const [recipe, categories, categoryIds, sharedWithActive] = await Promise.all([
 		getRecipeDetail(db, user.id, recipeId, householdId),
-		householdId ? getCurrentList(db, householdId) : null,
 		householdId ? listCategories(db, householdId) : [],
-		householdId ? recipeCategoryIds(db, householdId, recipeId) : [],
+		householdId ? recipeCategoryIds(db, householdId, recipeId) : ([] as string[]),
 		householdId ? recipeSharedWith(db, recipeId, householdId) : false
 	]);
 	return {
 		title: recipe.title,
 		recipe,
-		currentList,
-		clientKey: randomUUID(),
 		categories,
 		categoryIds,
 		sharedWithActive,
@@ -137,38 +124,5 @@ export const actions: Actions = {
 			return actionError(err);
 		}
 		throw redirect(303, '/recipes');
-	},
-	addToList: async (event) => {
-		const ctx = householdActor(event);
-		const fd = await event.request.formData();
-		const servings = parsePositiveAmount(formText(fd, 'servings'));
-		if (!servings) return fail(400, { message: 'Enter the number of servings to plan' });
-		const includeOptional = fd
-			.getAll('includeOptional')
-			.map((v) => Number(v))
-			.filter((n) => Number.isInteger(n));
-		const clientKey = formText(fd, 'clientKey').slice(0, 100);
-		try {
-			const { listId, batches } = await addBatchesToDraft(ctx, {
-				listId: formTextOrNull(fd, 'listId'),
-				newListName: 'Shopping list',
-				batches: [
-					{
-						recipeId: event.params.id,
-						servings,
-						clientKey: clientKey || randomUUID(),
-						includeOptional
-					}
-				]
-			});
-			return {
-				ok: true,
-				listId,
-				duplicate: batches[0].duplicate,
-				servings: servings.toString()
-			};
-		} catch (err) {
-			return actionError(err);
-		}
 	}
 };

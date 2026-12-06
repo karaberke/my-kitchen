@@ -15,26 +15,19 @@ import {
 import { recipeReadableBy } from '$lib/server/access';
 import { notFound } from '$lib/server/errors';
 import { Dec } from '$lib/shared/decimal';
-import { convertAmount, unitsCompatible, type Convention } from '$lib/shared/units';
+import { convertAmount, type Convention } from '$lib/shared/units';
 
-export interface RecipeIngredientView {
-	id: string;
-	position: number;
-	groupName: string;
-	ingredientId: string | null;
-	name: string;
-	amount: string | null;
-	unit: string | null;
-	preparation: string;
-	optional: boolean;
+export interface RecipeIngredientView extends Omit<
+	typeof recipeIngredients.$inferSelect,
+	'recipeId'
+> {
 	ingredientCategory: string | null;
 	/** stock of this ingredient in the household expressed in the ingredient's unit, null when not convertible/untracked */
 	stockAvailable: string | null;
 	stockOther: { quantity: string; unit: string }[];
 }
 
-export interface RecipeDetail {
-	id: string;
+export interface RecipeContent {
 	title: string;
 	description: string;
 	baseServings: string | null;
@@ -44,9 +37,16 @@ export interface RecipeDetail {
 	source: string;
 	notes: string;
 	tags: string[];
+	convention: string;
+	revision: number;
+	ingredients: Omit<typeof recipeIngredients.$inferSelect, 'recipeId'>[];
+	steps: Omit<typeof recipeSteps.$inferSelect, 'recipeId'>[];
+}
+
+export interface RecipeDetail extends RecipeContent {
+	id: string;
 	convention: Convention;
 	status: string;
-	revision: number;
 	isOwner: boolean;
 	ownerName: string;
 	isFavorite: boolean;
@@ -59,7 +59,6 @@ export interface RecipeDetail {
 		variants: Record<string, { width: number; height: number }>;
 	} | null;
 	ingredients: RecipeIngredientView[];
-	steps: { id: string; position: number; sectionTitle: string; text: string }[];
 	/** households the viewer belongs to, with share flag (owner only) */
 	shares: { householdId: string; name: string; shared: boolean; memberCount: number }[];
 	createdAt: string;
@@ -67,11 +66,7 @@ export interface RecipeDetail {
 	cookable: boolean;
 }
 
-/** The recipe columns (with the owner's name, so join `user`) that detail, export and duplicate read. */
-export const recipeColumns = {
-	id: recipes.id,
-	ownerUserId: recipes.ownerUserId,
-	ownerName: user.name,
+const recipeContentColumns = {
 	title: recipes.title,
 	description: recipes.description,
 	baseServings: recipes.baseServings,
@@ -81,7 +76,15 @@ export const recipeColumns = {
 	source: recipes.source,
 	notes: recipes.notes,
 	tags: recipes.tags,
-	convention: recipes.convention,
+	convention: recipes.convention
+};
+
+/** The recipe columns (with the owner's name, so join `user`) that detail, export and duplicate read. */
+export const recipeColumns = {
+	id: recipes.id,
+	ownerUserId: recipes.ownerUserId,
+	ownerName: user.name,
+	...recipeContentColumns,
 	status: recipes.status
 };
 
@@ -93,33 +96,8 @@ export const recipeRevisionColumns = {
 	updatedAt: recipes.updatedAt
 };
 
-export async function getRecipeDetail(
-	dbx: DbOrTx,
-	userId: string,
-	recipeId: string,
-	householdId: string | null
-): Promise<RecipeDetail> {
-	const [row] = await dbx
-		.select({
-			...recipeColumns,
-			...recipeRevisionColumns,
-			imageId: images.id,
-			imageVersion: images.version,
-			imageVariants: images.variants,
-			attachmentId: recipeAttachments.id,
-			attachmentName: recipeAttachments.filename,
-			attachmentPages: recipeAttachments.pageCount
-		})
-		.from(recipes)
-		.innerJoin(user, eq(user.id, recipes.ownerUserId))
-		.leftJoin(images, eq(images.id, recipes.imageId))
-		.leftJoin(recipeAttachments, eq(recipeAttachments.id, recipes.sourceAttachmentId))
-		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
-		.limit(1);
-	if (!row) throw notFound('Recipe not found');
-	const isOwner = row.ownerUserId === userId;
-
-	const [ingRows, stepRows, favRows, shareRows, lots] = await Promise.all([
+function readRecipeRows(dbx: DbOrTx, recipeId: string) {
+	return Promise.all([
 		dbx
 			.select({
 				id: recipeIngredients.id,
@@ -147,7 +125,54 @@ export async function getRecipeDetail(
 			})
 			.from(recipeSteps)
 			.where(eq(recipeSteps.recipeId, recipeId))
-			.orderBy(asc(recipeSteps.position)),
+			.orderBy(asc(recipeSteps.position))
+	]);
+}
+
+/** Read editable content for publication checks without loading the household view. */
+export async function getRecipeContent(
+	dbx: DbOrTx,
+	userId: string,
+	recipeId: string
+): Promise<RecipeContent> {
+	const [recipe] = await dbx
+		.select({ ...recipeContentColumns, revision: recipes.revision })
+		.from(recipes)
+		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
+		.limit(1);
+	if (!recipe) throw notFound('Recipe not found');
+	const [ingredients, steps] = await readRecipeRows(dbx, recipeId);
+	return { ...recipe, ingredients, steps };
+}
+
+export async function getRecipeDetail(
+	dbx: DbOrTx,
+	userId: string,
+	recipeId: string,
+	householdId: string | null
+): Promise<RecipeDetail> {
+	const [row] = await dbx
+		.select({
+			...recipeColumns,
+			...recipeRevisionColumns,
+			imageId: images.id,
+			imageVersion: images.version,
+			imageVariants: images.variants,
+			attachmentId: recipeAttachments.id,
+			attachmentName: recipeAttachments.filename,
+			attachmentPages: recipeAttachments.pageCount
+		})
+		.from(recipes)
+		.innerJoin(user, eq(user.id, recipes.ownerUserId))
+		.leftJoin(images, eq(images.id, recipes.imageId))
+		.leftJoin(recipeAttachments, eq(recipeAttachments.id, recipes.sourceAttachmentId))
+		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
+		.limit(1);
+	if (!row) throw notFound('Recipe not found');
+	const isOwner = row.ownerUserId === userId;
+
+	const [[ingRows, stepRows], favRows, shareRows, lots] = await Promise.all([
+		readRecipeRows(dbx, recipeId),
 		dbx
 			.select({ recipeId: recipeFavorites.recipeId })
 			.from(recipeFavorites)
@@ -167,9 +192,7 @@ export async function getRecipeDetail(
 					})
 					.from(householdMembers)
 					.where(eq(householdMembers.userId, userId))
-			: Promise.resolve(
-					[] as { householdId: string; name: string; shared: boolean; memberCount: number }[]
-				),
+			: [],
 		// The household's stock of this recipe's ingredients, in the same round trip.
 		householdId
 			? dbx
@@ -192,9 +215,9 @@ export async function getRecipeDetail(
 							sql`${stockLots.quantity} > 0`
 						)
 					)
-			: Promise.resolve([] as { ingredientId: string; quantity: string; unit: string }[])
+			: []
 	]);
-	const lotsByIngredient = new Map<string, typeof lots>();
+	const lotsByIngredient = new Map<string, (typeof lots)[number][]>();
 	for (const lot of lots) {
 		const held = lotsByIngredient.get(lot.ingredientId);
 		if (held) held.push(lot);
@@ -212,9 +235,7 @@ export async function getRecipeDetail(
 				const q = Dec.from(lot.quantity);
 				if (r.unit) {
 					const density = r.gramsPerMl ? Dec.from(r.gramsPerMl) : null;
-					const conv = unitsCompatible(lot.unit, r.unit)
-						? convertAmount(q, lot.unit, r.unit, convention)
-						: convertAmount(q, lot.unit, r.unit, convention, { gramsPerMl: density });
+					const conv = convertAmount(q, lot.unit, r.unit, convention, { gramsPerMl: density });
 					if (conv) {
 						sum = sum.add(conv);
 						any = true;

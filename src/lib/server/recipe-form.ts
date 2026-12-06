@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { RequestEvent } from '@sveltejs/kit';
+import { assertRecipeReadable } from '$lib/server/access';
 import { db } from '$lib/server/db';
 import { AppError, ReviewConflict } from '$lib/server/errors';
 import { createCustomIngredient } from '$lib/server/ingredients';
@@ -17,8 +18,6 @@ import {
 	type RecipeFormInput
 } from '$lib/shared/recipe-input';
 
-export type RecipeFormClientInput = RecipeFormInput;
-
 /** Why a recipe was not saved: the `fail()` status and payload the form shows. */
 export interface RecipeSaveFailure {
 	ok: false;
@@ -34,11 +33,31 @@ export interface RecipeSaveFailure {
 export async function saveRecipeInput(
 	userId: string,
 	input: RecipeFormInput,
-	recipeId: string | null,
-	image: File | null
+	{
+		recipeId = null,
+		image,
+		attachmentId
+	}: { recipeId?: string | null; image?: File; attachmentId?: string | null }
 ): Promise<{ ok: true; recipeId: string } | RecipeSaveFailure> {
 	const failure = (status: number, errors: FieldErrors, message: string, conflict = false) =>
 		({ ok: false, status, data: { input, errors, message, conflict } }) as const;
+	let imageOwnerId = userId;
+	if (recipeId) {
+		try {
+			const recipe = await assertRecipeReadable(db, recipeId, userId);
+			imageOwnerId = recipe.ownerUserId;
+		} catch (err) {
+			if (err instanceof AppError) return failure(err.status, {}, err.message);
+			throw err;
+		}
+		if (input.expectedRevision === null)
+			return failure(
+				409,
+				{},
+				'Reload the recipe to review the latest version before saving.',
+				true
+			);
+	}
 	const validation = validateRecipe(input);
 	if (!validation.ok) return failure(400, validation.errors, 'Please fix the highlighted fields.');
 
@@ -51,7 +70,7 @@ export async function saveRecipeInput(
 	let imageId: string | null | undefined = undefined;
 	try {
 		// A chosen file beats a pasted link: the file is the more deliberate act.
-		if (image && image.size > 0) imageId = await storeRecipeImage(userId, image);
+		if (image && image.size > 0) imageId = await storeRecipeImage(imageOwnerId, image);
 		else if (input.imageUrl) {
 			// The fetch reaches any address this host can route to, by decision. The
 			// bucket is the only thing bounding that, so it is checked before the request.
@@ -61,7 +80,7 @@ export async function saveRecipeInput(
 					429,
 					`Too many pictures from links. Try again in ${limit.retryAfterSeconds} seconds.`
 				);
-			imageId = await storeRecipeImageFromUrl(userId, input.imageUrl);
+			imageId = await storeRecipeImageFromUrl(imageOwnerId, input.imageUrl);
 		} else if (input.removeImage) imageId = null;
 	} catch (err) {
 		if (err instanceof AppError) return failure(err.status, { image: err.message }, err.message);
@@ -78,12 +97,12 @@ export async function saveRecipeInput(
 				imageId === undefined ? {} : { set: imageId }
 			);
 			if (previousImageId && previousImageId !== imageId)
-				await deleteImageIfUnreferenced(userId, previousImageId).catch(() => {});
+				await deleteImageIfUnreferenced(imageOwnerId, previousImageId).catch(() => {});
 		} else {
-			recipeId = await createRecipe(userId, validation.value, imageId ?? null);
+			recipeId = await createRecipe(userId, validation.value, imageId ?? null, attachmentId);
 		}
 	} catch (err) {
-		if (imageId) await deleteImageIfUnreferenced(userId, imageId).catch(() => {});
+		if (imageId) await deleteImageIfUnreferenced(imageOwnerId, imageId).catch(() => {});
 		if (err instanceof ReviewConflict) return failure(409, {}, err.message, true);
 		if (err instanceof AppError) return failure(err.status, {}, err.message);
 		throw err;
@@ -92,37 +111,19 @@ export async function saveRecipeInput(
 }
 
 /** Shared action for the new/edit pages. Preserves all input on validation errors. */
-export async function handleRecipeSubmit(event: RequestEvent, recipeId: string | null) {
+export async function handleRecipeSubmit(
+	event: RequestEvent,
+	recipeId: string | null,
+	attachmentId: string | null = null
+) {
 	const user = event.locals.user!;
 	const fd = await event.request.formData();
 	const file = fd.get('image');
-	const saved = await saveRecipeInput(
-		user.id,
-		parseRecipeForm(fd),
+	const saved = await saveRecipeInput(user.id, parseRecipeForm(fd), {
 		recipeId,
-		file instanceof File ? file : null
-	);
+		image: file instanceof File ? file : undefined,
+		attachmentId
+	});
 	if (!saved.ok) return fail(saved.status, saved.data);
 	throw redirect(303, `/recipes/${saved.recipeId}`);
-}
-
-export function emptyRecipeInput(): RecipeFormClientInput {
-	return {
-		title: '',
-		description: '',
-		baseServings: '',
-		yieldNote: '',
-		prepMinutes: '',
-		cookMinutes: '',
-		source: '',
-		notes: '',
-		tags: '',
-		convention: 'metric',
-		ingredients: [],
-		steps: [],
-		intent: 'save',
-		expectedRevision: null,
-		removeImage: false,
-		imageUrl: ''
-	};
 }

@@ -1,7 +1,7 @@
 import { and, eq, exists, or, sql } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
-import type { DbOrTx } from '$lib/server/db';
+import type { DbOrTx, Tx } from '$lib/server/db';
 import {
 	householdMembers,
 	households,
@@ -170,7 +170,7 @@ export async function loadHouseholdOrThrow(db: DbOrTx, householdId: string) {
 	return row;
 }
 
-/** A recipe is readable by its owner, or by members of a household it is shared with. */
+/** Owners and members of a household the recipe is shared with can read and edit it. */
 export function recipeReadableBy(userId: string) {
 	return or(
 		eq(recipes.ownerUserId, userId),
@@ -199,8 +199,23 @@ export async function assertRecipeReadable(db: DbOrTx, recipeId: string, userId:
 	return row;
 }
 
-export async function assertRecipeOwner(db: DbOrTx, recipeId: string, userId: string) {
-	const [row] = await db
+/** Hold the source steady while cooking or duplicating reads its children. */
+export async function lockReadableRecipe(tx: Tx, recipeId: string, userId: string) {
+	const [row] = await tx
+		.select({ id: recipes.id })
+		.from(recipes)
+		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
+		.for('share');
+	if (!row) throw notFound('Recipe not found');
+}
+
+export async function assertRecipeOwner(
+	db: DbOrTx,
+	recipeId: string,
+	userId: string,
+	lock?: 'update'
+) {
+	const query = db
 		.select({
 			id: recipes.id,
 			revision: recipes.revision,
@@ -210,6 +225,33 @@ export async function assertRecipeOwner(db: DbOrTx, recipeId: string, userId: st
 		.from(recipes)
 		.where(and(eq(recipes.id, recipeId), eq(recipes.ownerUserId, userId)))
 		.limit(1);
+	const [row] = await (lock ? query.for(lock) : query);
 	if (!row) throw notFound('Recipe not found');
 	return row;
+}
+
+/** Hold the recipe and, for a collaborator, one share and membership granting this edit. */
+export async function lockRecipeForEdit(tx: Tx, recipeId: string, userId: string) {
+	const [recipe] = await tx
+		.select({
+			ownerUserId: recipes.ownerUserId,
+			revision: recipes.revision,
+			status: recipes.status,
+			imageId: recipes.imageId
+		})
+		.from(recipes)
+		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
+		.for('update');
+	if (!recipe) throw notFound('Recipe not found');
+	if (recipe.ownerUserId !== userId) {
+		const [share] = await tx
+			.select({ householdId: recipeShares.householdId })
+			.from(recipeShares)
+			.innerJoin(householdMembers, eq(householdMembers.householdId, recipeShares.householdId))
+			.where(and(eq(recipeShares.recipeId, recipeId), eq(householdMembers.userId, userId)))
+			.limit(1)
+			.for('share');
+		if (!share) throw notFound('Recipe not found');
+	}
+	return recipe;
 }

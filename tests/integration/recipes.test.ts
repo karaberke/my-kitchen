@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '$lib/server/db';
-import { catalogIngredientId, createUser, d, recipeInput, resetDb } from './helpers';
+import {
+	catalogIngredientId,
+	createUser,
+	d,
+	joinHousehold,
+	makeChickenRecipe,
+	recipeInput,
+	resetDb
+} from './helpers';
 import {
 	createRecipe,
 	duplicateRecipe,
@@ -20,14 +28,44 @@ import {
 	createInvite,
 	setActiveHousehold
 } from '$lib/server/households';
-import { addBatch, createList } from '$lib/server/grocery';
 import { addStock } from '$lib/server/pantry';
 import { opId } from './helpers';
 
 describe('recipes', () => {
+	it('restores complete recipes as active and incomplete archived edits as drafts', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await joinHousehold(bob, alice);
+		const id = await makeChickenRecipe(alice, 'Roast', '500', 0.001);
+		await setRecipeArchived(alice.id, id, true);
+		await setRecipeArchived(alice.id, id, false);
+		expect(await getRecipeDetail(db, alice.id, id, null)).toMatchObject({ status: 'active' });
+
+		await setRecipeArchived(alice.id, id, true);
+		const archived = await getRecipeDetail(db, bob.id, id, null);
+		await updateRecipe(
+			bob.id,
+			id,
+			recipeInput({
+				status: 'draft',
+				baseServings: null,
+				ingredients: [],
+				steps: []
+			}),
+			archived.revision
+		);
+		const copy = await duplicateRecipe(bob.id, id);
+		expect(await getRecipeDetail(db, bob.id, copy, null)).toMatchObject({ status: 'draft' });
+		await setRecipeArchived(alice.id, id, false);
+		expect(await getRecipeDetail(db, alice.id, id, null)).toMatchObject({
+			status: 'draft',
+			cookable: false
+		});
+	});
+
 	beforeEach(resetDb);
 
-	it('drafts save incomplete data but cannot be planned; fractions, optional and unknown amounts round-trip', async () => {
+	it('incomplete drafts and recipes with fractional, optional and unknown amounts round-trip', async () => {
 		const alice = await createUser('Alice');
 		const salt = await catalogIngredientId('salt');
 		const draft = await createRecipe(
@@ -40,16 +78,10 @@ describe('recipes', () => {
 				steps: []
 			})
 		);
-		const listId = await createList(alice.ctx, 'x');
-		await expect(
-			addBatch(alice.ctx, {
-				listId,
-				recipeId: draft,
-				servings: d(2),
-				clientKey: 'a',
-				includeOptional: []
-			})
-		).rejects.toMatchObject({ status: 409 });
+		expect(await getRecipeDetail(db, alice.id, draft, null)).toMatchObject({
+			status: 'draft',
+			cookable: false
+		});
 		const full = await createRecipe(
 			alice.id,
 			recipeInput({

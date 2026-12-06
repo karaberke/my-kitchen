@@ -1,15 +1,8 @@
-import { redirect } from '@sveltejs/kit';
 import { actionError, formText, guard } from '$lib/server/http';
 import type { Actions, PageServerLoadEvent } from './$types';
 import { db } from '$lib/server/db';
 import { householdActor, requireMemberHousehold, revisionsOf } from '$lib/server/access';
-import {
-	addPlanEntry,
-	getWeekPlan,
-	mondayOf,
-	planWeekToGrocery,
-	removePlanEntry
-} from '$lib/server/plan';
+import { addPlanEntry, getWeekPlan, mondayOf, removePlanEntry } from '$lib/server/plan';
 import { listRecipeOptions } from '$lib/server/recipes';
 import { todayIso } from '$lib/server/pantry';
 
@@ -26,7 +19,6 @@ export const load = guard(async (event: PageServerLoadEvent) => {
 	return {
 		title: 'This week',
 		today,
-		start,
 		days,
 		recipes,
 		revisions: revisionsOf(household)
@@ -58,16 +50,5 @@ export const actions: Actions = {
 			return actionError(err);
 		}
 		return { ok: true, action: 'remove' };
-	},
-	toGrocery: async (event) => {
-		const ctx = householdActor(event);
-		const fd = await event.request.formData();
-		let listId: string;
-		try {
-			listId = await planWeekToGrocery(ctx, formText(fd, 'start'));
-		} catch (err) {
-			return actionError(err);
-		}
-		throw redirect(303, `/grocery/${listId}`);
 	}
 };

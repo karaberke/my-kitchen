@@ -55,9 +55,7 @@
 						{m.name}{m.userId === data.user?.id ? ' (you)' : ''}
 					</div>
 					<div class="text-[11.5px] text-sage">
-						{m.email} · {m.role === 'owner'
-							? 'Owner · manages members'
-							: 'Member · pantry and lists'}
+						{m.email} · {m.role === 'owner' ? 'Owner · manages members' : 'Member'}
 					</div>
 				</div>
 				{#if data.isOwner && m.userId !== data.user?.id}
@@ -93,7 +91,7 @@
 		<div class="eyebrow">Invitations</div>
 		<p class="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
 			Invitation links work once and expire after 72 hours. Whoever opens one joins as a member with
-			access to this household's pantry and lists. Recipes stay personal until shared.
+			access to this household's pantry, grocery list and shared recipes.
 		</p>
 		<form method="post" action="?/invite" class="mt-3" use:enhance={keepForm}>
 			<button class="btn-primary btn-sm">Create invitation link</button>
@@ -140,7 +138,7 @@
 	<div class="eyebrow text-brick-dark">Danger zone</div>
 	{#if data.isOwner}
 		<p class="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-			Deleting this household erases its pantry, grocery lists and history for everyone in it.
+			Deleting this household erases its pantry, grocery list and history for everyone in it.
 			Recipes stay with the people who wrote them.
 		</p>
 		<button
@@ -153,7 +151,7 @@
 		>
 	{:else}
 		<p class="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-			Leaving gives up your access to this household's pantry and grocery lists. Your own recipes
+			Leaving gives up your access to this household's pantry and grocery list. Your own recipes
 			stay with you. Only an owner can delete the household itself.
 		</p>
 	{/if}
@@ -206,7 +204,7 @@
 <ConfirmSheet
 	bind:open={deleteOpen}
 	title="Delete this household?"
-	description="The pantry, grocery lists and history for “{data.managed
+	description="The pantry, grocery list and history for “{data.managed
 		.name}” will be erased. Other members lose access right away. Your recipes stay with you. This cannot be undone."
 	action="?/deleteHousehold"
 	confirmLabel="Delete household"

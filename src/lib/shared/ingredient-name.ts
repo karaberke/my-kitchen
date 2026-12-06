@@ -9,19 +9,31 @@ export function singular(name: string): string | null {
 	return null;
 }
 
+export type IngredientNameForm = 'recipe-line' | 'whole-name';
+
 /**
  * The names to look up for one recipe ingredient, best first. Each rule only
  * removes wording the catalog never carries; nothing splits a name, so a line
  * that holds a choice ("sugar or honey") stays unmatched on purpose.
+ *
+ * Whole names keep bracket and comma qualifiers as part of the name, so only
+ * the whole normalized name and its singular are offered: a grocery item
+ * "milk (powder)" is not ordinary milk.
  */
-export function matchCandidates(raw: string): string[] {
+export function matchCandidates(raw: string, form: IngredientNameForm = 'recipe-line'): string[] {
 	const base = normalizeName(raw);
 	if (!base) return [];
-	const withoutBrackets = normalizeName(raw.replace(/\([^)]*\)/g, ' '));
-	const cutAtComma = normalizeName(raw.split(',')[0]);
-	const both = normalizeName(raw.replace(/\([^)]*\)/g, ' ').split(',')[0]);
+	const names =
+		form === 'whole-name'
+			? [base]
+			: [
+					base,
+					normalizeName(raw.replace(/\([^)]*\)/g, ' ')),
+					normalizeName(raw.split(',')[0]),
+					normalizeName(raw.replace(/\([^)]*\)/g, ' ').split(',')[0])
+				];
 	const out: string[] = [];
-	for (const name of [base, withoutBrackets, cutAtComma, both]) {
+	for (const name of names) {
 		if (name && !out.includes(name)) out.push(name);
 	}
 	for (const name of [...out]) {

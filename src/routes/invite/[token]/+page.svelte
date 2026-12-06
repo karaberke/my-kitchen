@@ -16,7 +16,7 @@
 		{:else}
 			<p class="mt-2 text-[13.5px] leading-relaxed text-ink-soft">
 				You have been invited to <strong>{data.invite.householdName}</strong>. Members share its
-				pantry and grocery lists; recipes stay personal unless shared.
+				pantry and grocery list. Members can edit recipes shared with the household.
 			</p>
 			{#if form?.message}<p class="error-text">{form.message}</p>{/if}
 			{#if data.signedIn}

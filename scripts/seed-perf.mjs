@@ -198,15 +198,14 @@ await sql.begin(async (tx) => {
 		// one large shopping list in the first household
 		if (h === 1) {
 			const [list] =
-				await tx`insert into grocery_list (household_id, name, status, created_by, started_at, pantry_revision_at_preview) values (${household.id}, 'Big shop', 'shopping', ${userId}, now(), 1) returning id`;
+				await tx`insert into grocery_list (household_id, name, status, created_by) values (${household.id}, 'Grocery list', 'checklist', ${userId}) returning id`;
 			const lineRows = [];
 			for (let i = 0; i < LINES; i++) {
 				const ing = pick(catalog);
 				const target = String(int(50, 1000));
 				lineRows.push({
 					list_id: list.id,
-					kind: i % 10 === 0 ? 'manual' : 'recipe',
-					plan_key: `${ing.id}|dim:mass|${i}`,
+					kind: 'manual',
 					ingredient_id: ing.id,
 					name: ing.name,
 					category: 'Pantry',
@@ -219,7 +218,7 @@ await sql.begin(async (tx) => {
 					position: i
 				});
 			}
-			await tx`insert into grocery_line ${tx(lineRows, 'list_id', 'kind', 'plan_key', 'ingredient_id', 'name', 'category', 'unit', 'demand_amount', 'stock_considered', 'target_amount', 'purchased_amount', 'status', 'position')}`;
+			await tx`insert into grocery_line ${tx(lineRows, 'list_id', 'kind', 'ingredient_id', 'name', 'category', 'unit', 'demand_amount', 'stock_considered', 'target_amount', 'purchased_amount', 'status', 'position')}`;
 		}
 		console.log(
 			`household ${h}: ${RECIPES} recipes, ${LOTS} lots${h === 1 ? `, ${LINES}-line list` : ''}`

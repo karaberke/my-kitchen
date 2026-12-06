@@ -9,7 +9,7 @@ import {
 	listMemberships
 } from '$lib/server/households';
 import { addStock } from '$lib/server/pantry';
-import { createList } from '$lib/server/grocery';
+import { addChecklistItem } from '$lib/server/grocery/checklist';
 import { recipes, userPreferences } from '$lib/server/db/schema';
 import { catalogIngredientId, createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
 
@@ -49,7 +49,7 @@ describe('deleteHousehold', () => {
 			expiresOn: null,
 			note: ''
 		});
-		await createList(alice.ctx, 'Weekly');
+		await addChecklistItem(alice.ctx, { name: 'Rice', operationId: opId() });
 
 		expect(await count('stock_lot', alice.householdId)).toBeGreaterThan(0);
 		expect(await count('inventory_movement', alice.householdId)).toBeGreaterThan(0);

@@ -25,7 +25,7 @@ const VULGAR: Record<string, [number, number]> = {
 export const VULGAR_CLASS = `[${Object.keys(VULGAR).join('')}]`;
 const VULGAR_AMOUNT = new RegExp(`^(\\d+)?\\s?(${VULGAR_CLASS})$`);
 
-const MAX = Dec.from('10000000'); // 10 million of any unit is beyond any kitchen
+export const AMOUNT_LIMIT = Dec.from('10000000'); // exclusive
 
 function finish(make: () => Dec): ParsedAmount {
 	let value: Dec;
@@ -35,7 +35,7 @@ function finish(make: () => Dec): ParsedAmount {
 		return { ok: false, error: 'Amount is too large' };
 	}
 	if (value.isNegative()) return { ok: false, error: 'Amount cannot be negative' };
-	if (value.gte(MAX)) return { ok: false, error: 'Amount is too large' };
+	if (value.gte(AMOUNT_LIMIT)) return { ok: false, error: 'Amount is too large' };
 	return { ok: true, value };
 }
 

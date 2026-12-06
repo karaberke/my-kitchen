@@ -15,6 +15,9 @@ export async function fetchFresh<T>(query: RemoteQuery<T>): Promise<T> {
 }
 
 /** The message a failed remote call carries from the server, or `fallback` (network errors, 500s). */
-export function remoteErrorMessage(err: unknown, fallback: string): string {
+export function remoteErrorMessage(
+	err: unknown,
+	fallback = 'Could not reach the server. Check your connection.'
+): string {
 	return isHttpError(err) && err.status < 500 && err.body.message ? err.body.message : fallback;
 }

@@ -167,10 +167,10 @@ try {
 			where household_id = ${fixture.householdId} and ingredient_id = ${fixture.ingredientIds.butter}`;
 		check('butter stock was not moved or deducted', butterMovementCount === 0);
 		const lines = await tx`
-			select g.kind, g.status, g.purchased_amount, g.demand_amount, g.unit, g.subtract_pantry
+			select g.kind, g.status, g.purchased_amount, g.target_amount, g.unit
 			from grocery_line g join grocery_list l on l.id = g.list_id
 			where l.id = ${fixture.groceryListId} and l.household_id = ${fixture.householdId}
-				and g.ingredient_id = ${fixture.ingredientIds.butter}`;
+				and lower(g.name) = 'butter' and g.removed_at is null`;
 		const [manual] = lines;
 		check(
 			'independent butter grocery line remains pending for the next shop',
@@ -178,9 +178,8 @@ try {
 				manual.kind === 'manual' &&
 				manual.status === 'pending' &&
 				Number(manual.purchased_amount) === 0 &&
-				Number(manual.demand_amount) === 250 &&
-				manual.unit === 'g' &&
-				manual.subtract_pantry === false
+				Number(manual.target_amount) === 250 &&
+				manual.unit === 'g'
 		);
 		// Same read-only invariants as scripts/consistency-check.mjs, scoped to this fixture.
 		const lotMismatches = await tx`

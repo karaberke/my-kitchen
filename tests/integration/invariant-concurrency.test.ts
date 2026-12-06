@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { client, db } from '$lib/server/db';
-import { images, recipeAttachments, recipes } from '$lib/server/db/schema';
+import { finishCooking } from '$lib/server/cooking';
+import { images, recipeAttachments, recipes, stockLots } from '$lib/server/db/schema';
+import { addChecklistItem, checkChecklistItem } from '$lib/server/grocery/checklist';
 import {
 	acceptInvite,
 	createInvite,
@@ -10,7 +12,9 @@ import {
 	removeMember,
 	setMemberRole
 } from '$lib/server/households';
-import { createRecipe, duplicateRecipe } from '$lib/server/recipes';
+import { createCustomIngredient } from '$lib/server/ingredients';
+import { addStock } from '$lib/server/pantry';
+import { createRecipe, duplicateRecipe, updateRecipe } from '$lib/server/recipes';
 import {
 	cleanupUnreferencedImages,
 	deleteImageIfUnreferenced,
@@ -20,15 +24,33 @@ import {
 } from '$lib/server/media/images';
 import { cleanupUnreferencedAttachments, storeAttachment } from '$lib/server/media/attachments';
 import { storage } from '$lib/server/media/storage';
+import { actions as importActions } from '../../src/routes/(app)/recipes/import/+page.server';
 import {
 	createUser,
+	d,
 	holdDatabaseTransaction,
 	makeChickenRecipe,
+	opId,
 	recipeInput,
-	resetDb
+	requestAs,
+	resetDb,
+	type TestUser
 } from './helpers';
 
 beforeEach(resetDb);
+
+function saveReviewedImport(user: TestUser, attachmentId: string) {
+	const url = new URL(`http://localhost/recipes/import?/save&attachment=${attachmentId}`);
+	return importActions.save({
+		...requestAs(user),
+		route: { id: '/(app)/recipes/import' },
+		url,
+		request: new Request(url, {
+			method: 'POST',
+			body: new URLSearchParams({ title: 'Review draft', intent: 'draft' })
+		})
+	});
+}
 
 describe('household owner invariants under concurrent writes', () => {
 	it.each([
@@ -69,7 +91,120 @@ describe('household owner invariants under concurrent writes', () => {
 	});
 });
 
-describe('recipe authorization while source locks are in flight', () => {
+it('rejects a scan and purchase when the member is removed while both wait for the household lock', async () => {
+	const alice = await createUser('Alice');
+	const bob = await createUser('Bob');
+	const householdId = alice.householdId;
+	await acceptInvite(bob.id, (await createInvite(db, alice.id, householdId)).token);
+	const bobInHousehold = { ...bob.ctx, householdId };
+	const { id: ingredientId, name } = await createCustomIngredient(db, alice.id, 'Family blend');
+	const lot = { ingredientId, newIngredientName: null, location: '', expiresOn: null, note: '' };
+	const bought = { quantity: d(1), unit: 'g' };
+	const barcode = {
+		gtin: '04006381333931',
+		displayName: name,
+		brand: '',
+		packageQuantity: bought.quantity,
+		packageUnit: bought.unit,
+		packageCount: 1,
+		packageLabelText: '',
+		origin: 'manual' as const
+	};
+	const scan = { ...lot, ...bought, barcode };
+	const original = await addStock(alice.ctx, { ...scan, operationId: opId() });
+	const { result: item } = await addChecklistItem(alice.ctx, {
+		name,
+		...bought,
+		operationId: opId()
+	});
+
+	const gate = await holdDatabaseTransaction(async (tx) => {
+		await tx`select id from household where id = ${householdId} for update`;
+		await tx`delete from household_member where household_id = ${householdId} and user_id = ${bob.id}`;
+	});
+	const writes = Promise.allSettled([
+		addStock(bobInHousehold, { ...scan, operationId: opId() }),
+		checkChecklistItem(bobInHousehold, {
+			itemId: item.itemId,
+			checked: true,
+			expectedRevision: 1,
+			operationId: opId()
+		})
+	]);
+	try {
+		await gate.waitForBlocked(2);
+	} finally {
+		await gate.release();
+		await writes;
+	}
+	for (const result of await writes)
+		expect(result).toMatchObject({ status: 'rejected', reason: { status: 403 } });
+	expect(
+		await db
+			.select({ id: stockLots.id })
+			.from(stockLots)
+			.where(eq(stockLots.householdId, householdId))
+	).toEqual([{ id: original.result.lotId }]);
+});
+
+describe('recipe operations while source locks are in flight', () => {
+	it('rejects a stale cooking preview when a recipe edit is committing', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await acceptInvite(bob.id, (await createInvite(db, alice.id, alice.householdId)).token);
+		const recipeId = await makeChickenRecipe(alice, 'Roast', '500');
+		const gate = await holdDatabaseTransaction(async (tx) => {
+			await tx`update recipe set title = 'Soup', revision = revision + 1 where id = ${recipeId}`;
+			await tx`update recipe_ingredient set name = 'carrots' where recipe_id = ${recipeId}`;
+		});
+		let completed = false;
+		const cook = finishCooking(
+			{ ...bob.ctx, householdId: alice.householdId },
+			{
+				operationId: opId(),
+				recipeId,
+				expectedRecipeRevision: 1,
+				servings: d(4),
+				batchId: null,
+				items: [{ position: 0, mode: 'skip', ingredientId: null, allocations: [], note: '' }]
+			}
+		).finally(() => {
+			completed = true;
+		});
+		const settled = Promise.allSettled([cook]);
+		try {
+			await gate.waitForBlocked(1, () => completed);
+		} finally {
+			await gate.release();
+			await settled;
+		}
+		await expect(cook).rejects.toMatchObject({ status: 409, review: { currentRevision: 2 } });
+	});
+
+	it('checks the membership granting an edit when its removal is in progress', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await acceptInvite(bob.id, (await createInvite(db, alice.id, alice.householdId)).token);
+		const recipeId = await makeChickenRecipe(alice, 'Sunday roast', '500');
+		const gate = await holdDatabaseTransaction(
+			(tx) =>
+				tx`delete from household_member where household_id = ${alice.householdId} and user_id = ${bob.id}`
+		);
+		let completed = false;
+		const edit = Promise.allSettled([
+			updateRecipe(bob.id, recipeId, recipeInput({ ingredients: [] }), 1)
+		]).then(([result]) => {
+			completed = true;
+			return result;
+		});
+		try {
+			await gate.waitForBlocked(1, () => completed);
+		} finally {
+			await gate.release();
+		}
+		expect(await edit).toMatchObject({ status: 'rejected', reason: { status: 404 } });
+	});
+
 	it('refuses a copy after sharing is revoked while waiting for the source lock', async () => {
 		const alice = await createUser('Alice');
 		const bob = await createUser('Bob');
@@ -95,6 +230,62 @@ describe('recipe authorization while source locks are in flight', () => {
 });
 
 describe('media claimed while cleanup is in flight', () => {
+	it('rolls back an imported recipe when claiming its source fails', async () => {
+		const alice = await createUser('Alice');
+		const attachmentId = await storeAttachment(alice.id, {
+			bytes: Buffer.from('source'),
+			filename: 'source.html',
+			kind: 'html'
+		});
+		const gate = await holdDatabaseTransaction(
+			(tx) => tx`select id from recipe_attachment where id = ${attachmentId} for update`
+		);
+		let finished = false;
+		const settled = Promise.allSettled([saveReviewedImport(alice, attachmentId)]).then(
+			([result]) => {
+				finished = true;
+				return result;
+			}
+		);
+		try {
+			await gate.waitForBlocked();
+			const cancelled = await client`
+				select pg_cancel_backend(pid) as ok from pg_stat_activity
+				where ${gate.pid} = any(pg_blocking_pids(pid))`;
+			expect(cancelled).toHaveLength(1);
+			expect(cancelled[0].ok).toBe(true);
+			await vi.waitUntil(() => finished, { timeout: 3000 });
+		} finally {
+			await gate.release();
+			await settled;
+		}
+		expect(await settled).toMatchObject({
+			status: 'rejected',
+			reason: { cause: { code: '57014' } }
+		});
+		expect(
+			await db.select({ id: recipes.id }).from(recipes).where(eq(recipes.ownerUserId, alice.id))
+		).toHaveLength(0);
+	});
+
+	it('saves reviewed imports without a missing, malformed, or foreign source', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		const foreign = await storeAttachment(bob.id, {
+			bytes: Buffer.from('source'),
+			filename: 'source.html',
+			kind: 'html'
+		});
+		for (const id of [crypto.randomUUID(), 'invalid', foreign]) {
+			await expect(saveReviewedImport(alice, id)).rejects.toMatchObject({ status: 303 });
+		}
+		const saved = await db
+			.select({ source: recipes.sourceAttachmentId })
+			.from(recipes)
+			.where(eq(recipes.ownerUserId, alice.id));
+		expect(saved.map((recipe) => recipe.source)).toEqual([null, null, null]);
+	});
+
 	it.each(['delete', 'sweep'] as const)('keeps image data claimed during %s', async (kind) => {
 		const alice = await createUser('Alice');
 		const bytes = await sharp({

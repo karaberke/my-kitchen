@@ -1,3 +1,4 @@
+import { db } from '$lib/server/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	catalogIngredientId,
@@ -7,14 +8,13 @@ import {
 	resetDb,
 	type TestUser
 } from './helpers';
-import { addStock } from '$lib/server/pantry';
+import { addStock, getPantryOverview } from '$lib/server/pantry';
 import { suggestIngredients } from '$lib/server/ingredients';
 import { matchIngredient } from '$lib/server/ingredient-match';
 import { pantryLotsFor } from '$lib/server/cooking';
 import { scanBarcode } from '$lib/server/barcode/lookup';
 import { revisionsFor } from '$lib/server/households';
 import { undoFor } from '$lib/server/undo';
-import { reopenListFor } from '$lib/server/grocery';
 import type { ProviderAdapter } from '$lib/server/barcode/types';
 import { Dec } from '$lib/shared/decimal';
 
@@ -72,6 +72,23 @@ describe('ingredient queries', () => {
 		expect(match?.ingredientId).toBe(chicken);
 		expect(await matchIngredient(requestAs(alice), { name: '   ' })).toEqual({ match: null });
 	});
+});
+
+it('pantry search matches literal prefixes, ignoring case', async () => {
+	await stockChicken(alice);
+	for (const [q, count] of [
+		['CHICK', 1],
+		['breast', 0],
+		['chick%', 0],
+		['chick_', 0]
+	] as const) {
+		const result = await getPantryOverview(db, alice.householdId, {
+			q,
+			location: null,
+			filter: 'all'
+		});
+		expect(result.groups).toHaveLength(count);
+	}
 });
 
 describe('pantryLots', () => {
@@ -201,13 +218,5 @@ describe('undo command', () => {
 		await expect(undoFor(requestAs(bob), { operationId: opId(), eventId })).rejects.toMatchObject({
 			status: 404
 		});
-	});
-});
-
-describe('reopenList command', () => {
-	it('answers 404 for a malformed list id', async () => {
-		await expect(
-			reopenListFor(requestAs(alice), { listId: 'nope', expectedRevision: 1 })
-		).rejects.toMatchObject({ status: 404 });
 	});
 });

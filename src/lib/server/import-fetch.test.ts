@@ -2,8 +2,9 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Impit, ReadTimeout, type ImpitResponse } from 'impit';
 import { describe, expect, it, vi } from 'vitest';
-import { AppError } from './errors';
-import { fetchRecipePage } from './import-fetch';
+import { failure } from '../../../tests/helpers/app-error';
+import { redirect, queue } from '../../../tests/helpers/fetch';
+import { fetchRecipePage, type FetchPageOptions } from './import-fetch';
 import { startImportProxy } from '../../../tests/helpers/import-proxy';
 
 const MOCK_PROXY_URL = 'http://127.0.0.1:1';
@@ -15,23 +16,7 @@ function html(body: string, headers: Record<string, string> = {}): Response {
 	});
 }
 
-function redirect(location: string, status = 301): Response {
-	return new Response(null, { status, headers: { location } });
-}
-
-/** A fetch that answers from a queue and records the URLs it was asked for. */
-function queue(...responses: Response[]) {
-	const asked: string[] = [];
-	const impl = async (url: string) => {
-		asked.push(url);
-		const next = responses.shift();
-		if (!next) throw new Error(`no queued response for ${url}`);
-		return next;
-	};
-	return { impl, asked };
-}
-
-const opts = (extra: Record<string, unknown> = {}) => ({
+const opts = (extra: Partial<FetchPageOptions>) => ({
 	maxBytes: 1000,
 	fallbackFetchImpl: queue(new Response('no', { status: 403 })).impl,
 	...extra
@@ -77,16 +62,6 @@ function nativePage(body: ReadableStream<Uint8Array>): ImpitResponse {
 		headers: new Headers({ 'content-type': 'text/html' }),
 		body
 	} as ImpitResponse;
-}
-
-async function failure(run: Promise<unknown>): Promise<AppError> {
-	try {
-		await run;
-	} catch (err) {
-		if (err instanceof AppError) return err;
-		throw err;
-	}
-	throw new Error('expected a failure');
 }
 
 describe('fetchRecipePage', () => {

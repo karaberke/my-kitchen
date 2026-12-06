@@ -3,6 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import { createRecipe, register } from './helpers';
 
+declare global {
+	interface Window {
+		leaked?: string;
+		__sentClientParse: string | null;
+	}
+}
+
 const JSONLD_PAGE = `<!DOCTYPE html><html><head><title>Some blog</title>
 <script type="application/ld+json">${JSON.stringify({
 	'@context': 'https://schema.org',
@@ -105,9 +112,7 @@ test('pasted HTML never lets an embedded script execute on the page', async ({ p
 	await page.getByRole('button', { name: 'Read the recipe' }).click();
 	await expect(page.getByRole('heading', { name: 'Check the import' })).toBeVisible();
 
-	expect(
-		await page.evaluate(() => (window as unknown as Record<string, unknown>).leaked)
-	).toBeUndefined();
+	expect(await page.evaluate(() => window.leaked)).toBeUndefined();
 });
 
 test('imports from an uploaded HTML file', async ({ page }) => {
@@ -306,14 +311,12 @@ test('the browser parses the import, so the server never loads pdf.js', async ({
 	await register(page, 'Cly');
 	// Record what the form actually posts, to prove the parse happened client-side.
 	await page.addInitScript(() => {
-		(window as unknown as Record<string, unknown>).__sentClientParse = null;
+		window.__sentClientParse = null;
 		const original = window.fetch;
 		window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 			const body = init?.body;
 			if (body instanceof FormData && body.has('clientParsed'))
-				(window as unknown as Record<string, unknown>).__sentClientParse = String(
-					body.get('clientParsed')
-				);
+				window.__sentClientParse = String(body.get('clientParsed'));
 			return original(input, init);
 		};
 	});
@@ -327,9 +330,7 @@ test('the browser parses the import, so the server never loads pdf.js', async ({
 	await expect(page.locator('#ing-1-amount')).toHaveValue('400');
 	await expect(page.locator('#ing-1-unit')).toHaveValue('ml');
 
-	const sent = await page.evaluate(
-		() => (window as unknown as Record<string, string | null>).__sentClientParse
-	);
+	const sent = await page.evaluate(() => window.__sentClientParse);
 	expect(sent).toBeTruthy();
 	const payload = JSON.parse(sent!);
 	expect(payload.source).toBe('pdf');

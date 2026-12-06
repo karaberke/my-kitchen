@@ -2,14 +2,27 @@ import { and, eq, exists, isNull, or, sql, inArray } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { db as appDb, type DbOrTx } from '$lib/server/db';
 import { assertMember, requireUserApi } from '$lib/server/access';
-import { barcodeLinks, ingredientAliases, ingredients, stockLots } from '$lib/server/db/schema';
+import {
+	barcodeLinks,
+	ingredientAliases,
+	ingredients,
+	recipeIngredients,
+	stockLots
+} from '$lib/server/db/schema';
 import { matchCandidates } from '$lib/shared/ingredient-name';
-import { collapseSpaces, normalizeName } from '$lib/shared/text';
+import { collapseSpaces, INGREDIENT_NAME_MAX, normalizeName } from '$lib/shared/text';
 import { AppError } from '$lib/server/errors';
 import { OTHER_CATEGORY, isGroceryCategory } from '$lib/shared/grocery-categories';
 
-/** The longest ingredient name a user may type. */
-export const INGREDIENT_NAME_MAX = 80;
+export { INGREDIENT_NAME_MAX } from '$lib/shared/text';
+
+export function catalogOrOwnedBy(userId: string) {
+	return or(isNull(ingredients.ownerUserId), eq(ingredients.ownerUserId, userId));
+}
+
+export function ingredientsUnavailable() {
+	return new AppError(400, 'One or more ingredients are not available to you');
+}
 
 export interface IngredientSuggestion {
 	id: string;
@@ -131,6 +144,19 @@ export async function searchIngredients(
 	}));
 }
 
+export function ingredientNameError(name: string): string | null {
+	const clean = collapseSpaces(name);
+	if (!clean.length || clean.length > INGREDIENT_NAME_MAX)
+		return `Ingredient name must be 1-${INGREDIENT_NAME_MAX} characters`;
+	return /[\p{L}\p{N}]/u.test(clean) ? null : 'Ingredient name must contain letters or numbers';
+}
+
+export function validateIngredientName(name: string) {
+	const error = ingredientNameError(name);
+	if (error) throw new AppError(400, error);
+	return collapseSpaces(name);
+}
+
 /** Create (or reuse) a private custom identity owned by the user. */
 export async function createCustomIngredient(
 	db: DbOrTx,
@@ -138,21 +164,13 @@ export async function createCustomIngredient(
 	name: string,
 	category: string = 'Other'
 ) {
-	const clean = collapseSpaces(name);
-	if (clean.length < 1 || clean.length > INGREDIENT_NAME_MAX)
-		throw new AppError(400, `Ingredient name must be 1-${INGREDIENT_NAME_MAX} characters`);
+	const clean = validateIngredientName(name);
 	const normalized = normalizeName(clean);
-	if (!normalized) throw new AppError(400, 'Ingredient name must contain letters or numbers');
 	const cat = isGroceryCategory(category) ? category : OTHER_CATEGORY;
 	const [existing] = await db
 		.select({ id: ingredients.id, name: ingredients.name, category: ingredients.category })
 		.from(ingredients)
-		.where(
-			and(
-				eq(ingredients.nameNormalized, normalized),
-				or(isNull(ingredients.ownerUserId), eq(ingredients.ownerUserId, userId))
-			)
-		)
+		.where(and(eq(ingredients.nameNormalized, normalized), catalogOrOwnedBy(userId)))
 		.orderBy(sql`${ingredients.ownerUserId} is null desc`)
 		.limit(1);
 	if (existing) return existing;
@@ -172,14 +190,13 @@ export async function createCustomIngredient(
 
 /**
  * Validate that every referenced ingredient id is visible to the user
- * (catalog or own custom). Cooking can also use identities already recorded in
- * its household's pantry by supplying `householdId`. Returns the visible ids.
+ * (catalog or own custom), or already linked to the authorized recipe or pantry.
  */
 export async function assertIngredientsVisible(
 	db: DbOrTx,
 	userId: string,
 	ids: string[],
-	householdId: string | null = null
+	{ householdId, recipeId }: { householdId?: string; recipeId?: string } = {}
 ): Promise<Set<string>> {
 	const unique = [...new Set(ids)];
 	if (unique.length === 0) return new Set();
@@ -190,8 +207,12 @@ export async function assertIngredientsVisible(
 			and(
 				inArray(ingredients.id, unique),
 				or(
-					isNull(ingredients.ownerUserId),
-					eq(ingredients.ownerUserId, userId),
+					catalogOrOwnedBy(userId),
+					recipeId
+						? exists(
+								sql`(select 1 from ${recipeIngredients} where ${recipeIngredients.recipeId} = ${recipeId} and ${recipeIngredients.ingredientId} = ${ingredients.id})`
+							)
+						: undefined,
 					householdId
 						? exists(
 								sql`(select 1 from ${stockLots} where ${stockLots.householdId} = ${householdId} and ${stockLots.ingredientId} = ${ingredients.id})`
@@ -202,7 +223,7 @@ export async function assertIngredientsVisible(
 		);
 	const visible = new Set(rows.map((r) => r.id));
 	const missing = unique.filter((id) => !visible.has(id));
-	if (missing.length) throw new AppError(400, 'One or more ingredients are not available to you');
+	if (missing.length) throw ingredientsUnavailable();
 	return visible;
 }
 

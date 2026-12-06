@@ -5,10 +5,10 @@ import { AppError, ReviewConflict } from '$lib/server/errors';
 
 describe('actionError', () => {
 	it('maps a ReviewConflict to 409 with the review payload', () => {
-		const conflict = new ReviewConflict('Stale data', { revision: 3 });
+		const conflict = new ReviewConflict('Stale data', { currentRevision: 3 });
 		const result = actionError(conflict) as { status: number; data: unknown };
 		expect(result.status).toBe(409);
-		expect(result.data).toEqual({ message: 'Stale data', review: { revision: 3 } });
+		expect(result.data).toEqual({ message: 'Stale data', review: { currentRevision: 3 } });
 	});
 
 	it('maps an AppError to its own status', () => {
@@ -18,12 +18,12 @@ describe('actionError', () => {
 	});
 
 	it('names the form when the action gives one', () => {
-		const app = actionError(new AppError(400, 'Name the item'), 'addLine') as { data: unknown };
-		expect(app.data).toEqual({ message: 'Name the item', form: 'addLine' });
-		const review = actionError(new ReviewConflict('Stale', { revision: 2 }), 'purchase') as {
+		const app = actionError(new AppError(400, 'Name the item'), 'add') as { data: unknown };
+		expect(app.data).toEqual({ message: 'Name the item', form: 'add' });
+		const review = actionError(new ReviewConflict('Stale', { currentRevision: 2 }), 'save') as {
 			data: unknown;
 		};
-		expect(review.data).toEqual({ message: 'Stale', review: { revision: 2 }, form: 'purchase' });
+		expect(review.data).toEqual({ message: 'Stale', review: { currentRevision: 2 }, form: 'save' });
 	});
 
 	it('rethrows anything else', () => {

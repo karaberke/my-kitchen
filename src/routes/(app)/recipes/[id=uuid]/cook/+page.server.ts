@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { actionError, formText, formTextOrNull, guard } from '$lib/server/http';
+import { actionError, formRowIndexes, formText, formTextOrNull, guard } from '$lib/server/http';
 import { randomUUID } from 'node:crypto';
 import type { Actions, PageServerLoadEvent } from './$types';
 import { db } from '$lib/server/db';
@@ -42,13 +42,8 @@ export const actions: Actions = {
 			if (!servings) return fail(400, { message: 'Servings must be a positive number' });
 			const expectedRecipeRevision = Number(fd.get('expectedRecipeRevision'));
 			const batchId = formTextOrNull(fd, 'batchId');
-			const positions = new Set<number>();
-			for (const key of fd.keys()) {
-				const m = /^item\.(\d+)\.mode$/.exec(key);
-				if (m) positions.add(Number(m[1]));
-			}
 			const items: CookItemInput[] = [];
-			for (const pos of [...positions].sort((a, b) => a - b)) {
+			for (const pos of formRowIndexes(fd, /^item\.(\d+)\.mode$/)) {
 				const mode = fd.get(`item.${pos}.mode`) === 'deduct' ? 'deduct' : 'skip';
 				const ingredientId = formTextOrNull(fd, `item.${pos}.ingredientId`);
 				const allocations: CookItemInput['allocations'] = [];

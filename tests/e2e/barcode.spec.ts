@@ -1,22 +1,15 @@
 import { createServer, type Server } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
+import { checkDigit } from '../../src/lib/shared/gtin';
 import { register } from './helpers';
 
-/**
- * The path from a barcode to pantry stock, with the product databases mocked.
- *
- * Desktop Chromium has no camera and no real barcode in front of it, so the
- * decoder is stubbed where the scanner transitions are exercised, and manual
- * entry is used for the path that must work when the camera cannot. Neither
- * proves anything about a physical iPhone or Android phone; see the device
- * checklist in docs/design-decisions.md.
- */
+declare global {
+	interface Window {
+		__cameraStops: number;
+	}
+}
 
-/**
- * The stub USDA the app is pointed at by .env.test. The lookup runs in the app
- * process, so a page.route() mock would never see it. Open Food Facts is
- * switched off for the same suite, so nothing here reaches the real internet.
- */
+// USDA requests come from the app server at the port configured in .env.test.
 const STUB_PORT = 4319;
 let stub: Server;
 let answer: { status: number; body: unknown } | 'refuse' = { status: 200, body: { foods: [] } };
@@ -70,20 +63,10 @@ function usdaAnswers(body: unknown, status = 200) {
 	answer = { status, body };
 }
 
-/**
- * A valid UPC-A nobody has scanned before.
- *
- * Provider metadata is cached for 30 days and shared by every household, so a
- * fixed number would be answered from an earlier run's cache and the test would
- * never reach the stub. A fresh number keeps each run independent without
- * reaching into the database.
- */
+// A fresh UPC avoids cached answers from earlier runs.
 function freshUpc(): string {
 	const body = Array.from({ length: 11 }, () => Math.floor(Math.random() * 10)).join('');
-	let sum = 0;
-	for (let i = 0; i < body.length; i++)
-		sum += Number(body[i]) * ((body.length - 1 - i) % 2 === 0 ? 3 : 1);
-	return `${body}${(10 - (sum % 10)) % 10}`;
+	return `${body}${checkDigit(body)}`;
 }
 
 async function openScanner(page: Page) {
@@ -214,13 +197,11 @@ test('the camera is released when the scanner closes and when the page is hidden
 }) => {
 	await register(page, 'Camera');
 
-	// A fake camera: one track whose stop() is counted.
 	await page.addInitScript(() => {
-		const stopped: string[] = [];
-		(window as unknown as { __stopped: string[] }).__stopped = stopped;
+		window.__cameraStops = 0;
 		const track = {
 			kind: 'video',
-			stop: () => stopped.push('stop'),
+			stop: () => window.__cameraStops++,
 			getCapabilities: () => ({}),
 			applyConstraints: async () => {}
 		};
@@ -234,23 +215,16 @@ test('the camera is released when the scanner closes and when the page is hidden
 	await openScanner(page);
 	await page.getByRole('button', { name: 'Close' }).click();
 	await expect(page.getByRole('dialog', { name: 'Scan a barcode' })).toHaveCount(0);
-	expect(
-		await page.evaluate(() => (window as unknown as { __stopped: string[] }).__stopped.length)
-	).toBeGreaterThan(0);
+	const cameraStops = () => page.evaluate(() => window.__cameraStops);
+	expect(await cameraStops()).toBeGreaterThan(0);
 
 	await page.getByRole('button', { name: 'Scan', exact: true }).click();
-	const before = await page.evaluate(
-		() => (window as unknown as { __stopped: string[] }).__stopped.length
-	);
+	const before = await cameraStops();
 	await page.evaluate(() => {
 		Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
 		document.dispatchEvent(new Event('visibilitychange'));
 	});
-	await expect
-		.poll(() =>
-			page.evaluate(() => (window as unknown as { __stopped: string[] }).__stopped.length)
-		)
-		.toBeGreaterThan(before);
+	await expect.poll(cameraStops).toBeGreaterThan(before);
 	// Coming back is deliberate, not automatic.
 	await expect(page.getByRole('button', { name: 'Scan again' })).toBeVisible();
 });

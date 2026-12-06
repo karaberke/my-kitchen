@@ -26,7 +26,6 @@
 	import type { PantryGroup, PantryLotView } from '$lib/server/pantry';
 
 	let { data, form } = $props();
-	const f = $derived(form);
 
 	type Mode = 'add' | 'correct' | 'waste' | 'metadata';
 	let sheet = $state<{ mode: Mode; group?: PantryGroup; lot?: PantryLotView } | null>(null);
@@ -128,7 +127,7 @@
 			};
 		} catch (err) {
 			if (mine !== lookupSequence || !scannerOpen) return;
-			pushToast(remoteErrorMessage(err, 'Could not reach the server. Check your connection.'), {
+			pushToast(remoteErrorMessage(err), {
 				kind: 'error'
 			});
 			scanner?.resume();
@@ -171,8 +170,8 @@
 	<button class="btn-primary btn-sm rounded-full" onclick={() => openAdd()}>+ Add stock</button>
 </PageHeader>
 
-{#if f?.message && !sheet && !scan}
-	<Alert class="mb-3" kind="error">{f.message}</Alert>
+{#if form?.message && !sheet && !scan}
+	<Alert class="mb-3" kind="error">{form.message}</Alert>
 {/if}
 
 <SearchBar
@@ -233,7 +232,7 @@
 			: 'Pantry is empty'}
 		body={data.filters.q || data.filters.filter !== 'all' || data.filters.location
 			? 'Try another filter.'
-			: 'Add what you have on hand, or confirm purchases while shopping and they land here automatically.'}
+			: 'Add what you have on hand. Checking off a grocery item adds it here too.'}
 	>
 		<button class="btn-primary" onclick={() => openAdd()}>Add stock</button>
 	</EmptyState>
@@ -310,10 +309,10 @@
 				: 'Location, date and note only. Quantity changes go through Correct.'}
 >
 	{#if sheet}
-		{#if f?.message}
+		{#if form?.message}
 			<Alert class="mb-3" kind="error"
-				>{f.message}{#if f.review?.lot}
-					Now tracked: {fmtQty(f.review.lot.quantity, f.review.lot.unit)}.
+				>{form.message}{#if form.review?.lot}
+					Now tracked: {fmtQty(form.review.lot.quantity, form.review.lot.unit)}.
 					<button
 						class="font-bold underline"
 						onclick={() => invalidate('app:pantry').then(() => (sheet = null))}>Reload</button
@@ -497,7 +496,7 @@
 	categories={GROCERY_CATEGORIES}
 	aiEnabled={data.aiEnabled}
 	operationId={scanOpId}
-	form={f}
+	{form}
 	onclose={() => (scan = null)}
 	onresult={afterScanSave}
 />

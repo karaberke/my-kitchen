@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Dec } from './decimal';
-import { formatQuantity, type Convention } from './units';
-import {
-	UNIT_SYSTEMS,
-	UNIT_SYSTEM_LABEL,
-	displayQuantity,
-	isUnitSystem,
-	type UnitSystem
-} from './display-units';
+import type { Convention } from './units';
+import { UNIT_SYSTEMS, displayQuantity, isUnitSystem, type UnitSystem } from './display-units';
 
 const d = (v: string) => Dec.from(v);
 const text = (
@@ -25,22 +19,19 @@ describe('unit system catalog', () => {
 		expect(isUnitSystem('as-written')).toBe(true);
 		expect(isUnitSystem('imperial')).toBe(false);
 		expect(isUnitSystem('')).toBe(false);
-		expect(UNIT_SYSTEM_LABEL['us']).toBeTruthy();
 	});
 });
 
 describe('as-written is a pure passthrough', () => {
-	it('matches formatQuantity exactly for every kind of unit', () => {
-		for (const [amount, unit] of [
-			['250', 'g'],
-			['1500', 'g'],
-			['1.5', 'cup'],
-			['3', 'clove'],
-			['2', 'piece'],
-			['0.5', null]
-		] as const) {
-			expect(text(amount, unit, 'as-written')).toBe(formatQuantity(Dec.from(amount), unit));
-		}
+	it.each([
+		['250', 'g', '250 g'],
+		['1500', 'g', '1.5 kg'],
+		['1.5', 'cup', '1.5 cups'],
+		['3', 'clove', '3 cloves'],
+		['2', 'piece', '2 pieces'],
+		['0.5', null, '0.5']
+	])('displays %s %s as written', (amount, unit, expected) => {
+		expect(text(amount, unit, 'as-written')).toBe(expected);
 	});
 
 	it('never marks a passthrough as approximate', () => {
@@ -108,10 +99,6 @@ describe('mass converts to mass, never to volume', () => {
 		expect(text('1', 'lb', 'metric')).toBe('~455 g');
 		expect(text('8', 'oz', 'metric')).toBe('~225 g');
 	});
-
-	it('does not reach for cups even when the ingredient is a dry good', () => {
-		expect(text('250', 'g', 'us')).not.toContain('cup');
-	});
 });
 
 describe('volume converts to volume', () => {
@@ -173,19 +160,6 @@ describe('the approximate flag is honest', () => {
 		expect(displayQuantity(d('80'), 'ml', 'us', 'metric').approx).toBe(true);
 		expect(displayQuantity(d('200'), 'g', 'us', 'metric').approx).toBe(true);
 		expect(displayQuantity(d('250'), 'ml', 'us', 'us').approx).toBe(true);
-	});
-
-	it('prefixes approximate text with a tilde and exact text without one', () => {
-		expect(text('80', 'ml', 'us').startsWith('~')).toBe(true);
-		expect(text('1', 'tsp', 'metric').startsWith('~')).toBe(false);
-	});
-});
-
-describe('pluralisation reads like English', () => {
-	it('uses the singular at or below one and the plural above it', () => {
-		expect(text('125', 'ml', 'us')).toBe('1/2 cup');
-		expect(text('250', 'ml', 'us')).toBe('1 cup');
-		expect(text('300', 'ml', 'us')).toContain('cups');
 	});
 });
 

@@ -12,23 +12,26 @@ import {
 import {
 	assertRecipeOwner,
 	assertRecipeReadable,
+	lockReadableRecipe,
+	lockRecipeForEdit,
 	memberRowOf,
 	recipeReadableBy
 } from '$lib/server/access';
 import { getActiveHouseholdId } from '$lib/server/households';
 import { assertIngredientsVisible } from '$lib/server/ingredients';
+import { lockOwnedAttachment } from '$lib/server/media/attachments';
 import { AppError, ReviewConflict, notFound } from '$lib/server/errors';
 import { Dec } from '$lib/shared/decimal';
-import type { RecipeFormInput, ValidRecipe } from '$lib/shared/recipe-input';
+import { validateRecipe, type RecipeFormInput, type ValidRecipe } from '$lib/shared/recipe-input';
 import { withTransaction } from '$lib/server/operations';
-import { recipeColumns, type RecipeDetail } from './detail';
+import { getRecipeContent, recipeColumns, type RecipeContent } from './detail';
 
 /** A stored recipe as the edit form's input, ready to save back unchanged. */
-export function recipeToFormInput(recipe: RecipeDetail): RecipeFormInput {
+export function recipeToFormInput(recipe: RecipeContent): RecipeFormInput {
 	return {
 		title: recipe.title,
 		description: recipe.description,
-		baseServings: recipe.baseServings ? Dec.from(recipe.baseServings).toHuman() : '',
+		baseServings: recipe.baseServings ? Dec.from(recipe.baseServings).toString() : '',
 		yieldNote: recipe.yieldNote,
 		prepMinutes: recipe.prepMinutes?.toString() ?? '',
 		cookMinutes: recipe.cookMinutes?.toString() ?? '',
@@ -86,10 +89,27 @@ async function writeRows(tx: Tx, recipeId: string, value: ValidRecipe) {
 	}
 }
 
+function recipeFields(value: ValidRecipe) {
+	return {
+		title: value.title,
+		description: value.description,
+		baseServings: value.baseServings?.toDb() ?? null,
+		yieldNote: value.yieldNote,
+		prepMinutes: value.prepMinutes,
+		cookMinutes: value.cookMinutes,
+		source: value.source,
+		notes: value.notes,
+		tags: value.tags,
+		convention: value.convention,
+		status: value.status
+	};
+}
+
 export async function createRecipe(
 	userId: string,
 	value: ValidRecipe,
-	imageId: string | null = null
+	imageId: string | null = null,
+	attachmentId: string | null = null
 ): Promise<string> {
 	return withTransaction(async (tx) => {
 		await assertIngredientsVisible(
@@ -101,18 +121,11 @@ export async function createRecipe(
 			.insert(recipes)
 			.values({
 				ownerUserId: userId,
-				title: value.title,
-				description: value.description,
-				baseServings: value.baseServings ? value.baseServings.toDb() : null,
-				yieldNote: value.yieldNote,
-				prepMinutes: value.prepMinutes,
-				cookMinutes: value.cookMinutes,
-				source: value.source,
-				notes: value.notes,
-				tags: value.tags,
-				convention: value.convention,
-				status: value.status,
-				imageId
+				...recipeFields(value),
+				imageId,
+				sourceAttachmentId: attachmentId
+					? await lockOwnedAttachment(tx, userId, attachmentId)
+					: null
 			})
 			.returning({ id: recipes.id });
 		await writeRows(tx, row.id, value);
@@ -141,17 +154,7 @@ export async function updateRecipe(
 	image: { set?: string | null } = {}
 ): Promise<{ revision: number; previousImageId: string | null }> {
 	return withTransaction(async (tx) => {
-		const [current] = await tx
-			.select({
-				id: recipes.id,
-				revision: recipes.revision,
-				imageId: recipes.imageId,
-				status: recipes.status
-			})
-			.from(recipes)
-			.where(and(eq(recipes.id, recipeId), eq(recipes.ownerUserId, userId)))
-			.for('update');
-		if (!current) throw notFound('Recipe not found');
+		const current = await lockRecipeForEdit(tx, recipeId, userId);
 		if (expectedRevision !== null && expectedRevision !== current.revision) {
 			throw new ReviewConflict(
 				'This recipe was changed elsewhere since you opened it. Review the latest version before saving again.',
@@ -163,24 +166,17 @@ export async function updateRecipe(
 		await assertIngredientsVisible(
 			tx,
 			userId,
-			value.ingredients.map((i) => i.ingredientId).filter((x): x is string => !!x)
+			value.ingredients.map((i) => i.ingredientId).filter((x): x is string => !!x),
+			{ recipeId }
 		);
-		const status =
-			current.status === 'archived' && value.status === 'draft' ? 'draft' : value.status;
 		const [updated] = await tx
 			.update(recipes)
 			.set({
-				title: value.title,
-				description: value.description,
-				baseServings: value.baseServings ? value.baseServings.toDb() : null,
-				yieldNote: value.yieldNote,
-				prepMinutes: value.prepMinutes,
-				cookMinutes: value.cookMinutes,
-				source: value.source,
-				notes: value.notes,
-				tags: value.tags,
-				convention: value.convention,
-				status,
+				...recipeFields(value),
+				status:
+					current.ownerUserId !== userId && current.status === 'archived'
+						? 'archived'
+						: value.status,
 				imageId: image.set === undefined ? current.imageId : image.set,
 				revision: sql`${recipes.revision} + 1`,
 				updatedAt: sql`now()`
@@ -197,12 +193,7 @@ export async function updateRecipe(
 
 export async function duplicateRecipe(userId: string, recipeId: string): Promise<string> {
 	return withTransaction(async (tx) => {
-		const [locked] = await tx
-			.select({ id: recipes.id })
-			.from(recipes)
-			.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
-			.for('share');
-		if (!locked) throw notFound('Recipe not found');
+		await lockReadableRecipe(tx, recipeId, userId);
 		// Waiting for a writer can outlive sharing. Use a fresh permission snapshot
 		// before reading the source and children under the retained recipe lock.
 		const [src] = await tx
@@ -227,7 +218,7 @@ export async function duplicateRecipe(userId: string, recipeId: string): Promise
 				notes: src.notes,
 				tags: src.tags,
 				convention: src.convention,
-				status: src.status === 'archived' ? 'active' : src.status,
+				status: src.status === 'archived' ? await restoredStatus(tx, userId, recipeId) : src.status,
 				imageId: own ? src.imageId : null,
 				sourceRecipeId: src.id,
 				sourceAttribution: own ? '' : `Duplicated from “${src.title}” shared by ${src.ownerName}`
@@ -256,17 +247,26 @@ export async function deleteRecipe(userId: string, recipeId: string): Promise<vo
 	await db.delete(recipes).where(and(eq(recipes.id, recipeId), eq(recipes.ownerUserId, userId)));
 }
 
+/** Validate the locked recipe with the same rules used by Save. */
+async function restoredStatus(tx: Tx, userId: string, recipeId: string) {
+	const recipe = await getRecipeContent(tx, userId, recipeId);
+	return validateRecipe(recipeToFormInput(recipe)).ok ? 'active' : 'draft';
+}
+
 export async function setRecipeArchived(
 	userId: string,
 	recipeId: string,
 	archived: boolean
 ): Promise<void> {
-	const current = await assertRecipeOwner(db, recipeId, userId);
-	const status = archived ? 'archived' : current.status === 'archived' ? 'active' : current.status;
-	await db
-		.update(recipes)
-		.set({ status, updatedAt: sql`now()` })
-		.where(eq(recipes.id, recipeId));
+	await withTransaction(async (tx) => {
+		const current = await assertRecipeOwner(tx, recipeId, userId, 'update');
+		if (archived === (current.status === 'archived')) return;
+		const status = archived ? 'archived' : await restoredStatus(tx, userId, recipeId);
+		await tx
+			.update(recipes)
+			.set({ status, revision: current.revision + 1, updatedAt: sql`now()` })
+			.where(eq(recipes.id, recipeId));
+	});
 }
 
 export async function setRecipeShare(

@@ -17,6 +17,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import { user } from './auth.schema';
+import { GROCERY_CATEGORIES, type GroceryCategory } from '../../shared/grocery-categories';
 
 export * from './auth.schema';
 
@@ -26,7 +27,7 @@ const servingsCol = (name: string) => numeric(name, { precision: 8, scale: 3 });
 
 export type HouseholdRole = 'owner' | 'member';
 export type RecipeStatus = 'draft' | 'active' | 'archived';
-export type ListStatus = 'draft' | 'shopping' | 'completed';
+export type ListStatus = 'draft' | 'shopping' | 'completed' | 'checklist';
 export type LineKind = 'recipe' | 'manual';
 export type LineStatus = 'pending' | 'purchased' | 'handled';
 export type BatchStatus = 'planned' | 'fulfilled';
@@ -429,7 +430,13 @@ export const groceryLists = pgTable(
 	},
 	(t) => [
 		index('grocery_list_household_status_idx').on(t.householdId, t.status, t.updatedAt),
-		check('grocery_list_status_chk', sql`${t.status} in ('draft','shopping','completed')`)
+		uniqueIndex('grocery_list_household_checklist_uq')
+			.on(t.householdId)
+			.where(sql`${t.status} = 'checklist'`),
+		check(
+			'grocery_list_status_chk',
+			sql`${t.status} in ('draft','shopping','completed','checklist')`
+		)
 	]
 );
 
@@ -508,6 +515,8 @@ export const groceryLines = pgTable(
 		subtractPantry: boolean('subtract_pantry').notNull().default(false),
 		note: text('note').notNull().default(''),
 		position: integer('position').notNull().default(0),
+		/** Removed checklist items keep their purchase allocations for pantry history and undo. */
+		removedAt: timestamptz('removed_at'),
 		revision: integer('revision').notNull().default(1),
 		createdAt: timestamptz('created_at').notNull().defaultNow(),
 		updatedAt: timestamptz('updated_at').notNull().defaultNow()
@@ -517,6 +526,30 @@ export const groceryLines = pgTable(
 		uniqueIndex('grocery_line_plan_key_uq').on(t.listId, t.planKey),
 		check('grocery_line_kind_chk', sql`${t.kind} in ('recipe','manual')`),
 		check('grocery_line_status_chk', sql`${t.status} in ('pending','purchased','handled')`)
+	]
+);
+
+/**
+ * A household's own aisle for a grocery item name, chosen in the checklist's
+ * Edit. A shopping choice only: it never changes an ingredient's category.
+ */
+export const groceryAislePreferences = pgTable(
+	'grocery_aisle_preference',
+	{
+		householdId: uuid('household_id')
+			.notNull()
+			.references(() => households.id, { onDelete: 'cascade' }),
+		/** `normalizeName` of the item name */
+		nameNormalized: text('name_normalized').notNull(),
+		category: text('category').$type<GroceryCategory>().notNull(),
+		updatedAt: timestamptz('updated_at').notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.householdId, t.nameNormalized] }),
+		check(
+			'grocery_aisle_preference_category_chk',
+			sql`${t.category} in (${sql.raw(GROCERY_CATEGORIES.map((c) => `'${c}'`).join(','))})`
+		)
 	]
 );
 

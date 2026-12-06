@@ -13,7 +13,7 @@ const monday = () => {
 	return d.toLocaleDateString(undefined, { weekday: 'long' });
 };
 
-test('plan a recipe and a note, then push the week to the grocery list', async ({ page }) => {
+test('plan a recipe and a note on the same day', async ({ page }) => {
 	await register(page, 'Pia');
 	await createRecipe(page, {
 		title: 'Roast',
@@ -27,9 +27,6 @@ test('plan a recipe and a note, then push the week to the grocery list', async (
 	// Seven day cards, all empty to begin with.
 	await expect(page.getByText('Nothing planned.')).toHaveCount(7);
 	await expect(page.getByText('0 meals across 0 of 7 days')).toBeVisible();
-	// Nothing to shop for yet.
-	await expect(page.getByRole('button', { name: 'Add this week to grocery list' })).toBeDisabled();
-
 	// Plan the saved recipe on Monday.
 	const mon = dayCard(page, monday());
 	await mon.getByRole('button', { name: '+ Add meal' }).click();
@@ -48,15 +45,6 @@ test('plan a recipe and a note, then push the week to the grocery list', async (
 	await expect(mon.getByText('Takeaway night')).toBeVisible();
 	await expect(mon.getByText('Note · no recipe attached')).toBeVisible();
 	await expect(page.getByText('2 meals across 1 of 7 days')).toBeVisible();
-
-	// The planned recipe carries through to a grocery list.
-	await page.getByRole('button', { name: 'Add this week to grocery list' }).click();
-	await expect(page).toHaveURL(/\/grocery\/[0-9a-f-]{36}$/);
-	await expect(page.getByRole('heading', { name: 'Planned recipes' })).toBeVisible();
-	await expect(page.getByText('· 4 servings')).toBeVisible();
-	// The recipe's ingredients made it onto the list; the note contributed nothing.
-	await expect(page.getByText(/For Roast \(500 g\)/)).toBeVisible();
-	await expect(page.getByText('Takeaway night')).toHaveCount(0);
 });
 
 test('remove a planned meal', async ({ page }) => {

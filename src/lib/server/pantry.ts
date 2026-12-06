@@ -11,8 +11,7 @@ import {
 } from '$lib/server/db/schema';
 import { assertMember, type ActorContext } from '$lib/server/access';
 import { AppError, ReviewConflict } from '$lib/server/errors';
-import { assertIngredientsVisible, createCustomIngredient } from '$lib/server/ingredients';
-import { resolveIngredientName } from '$lib/server/ingredient-match';
+import { selectStockIngredient, validateStockIngredientId } from '$lib/server/stock-ingredient';
 import {
 	applyMovement,
 	createLot,
@@ -260,6 +259,7 @@ export interface AddStockInput {
 }
 
 export async function addStock(ctx: ActorContext, input: AddStockInput) {
+	validateStockIngredientId(input.ingredientId || null);
 	if (!input.quantity.isPositive()) throw new AppError(400, 'Enter the amount you are adding');
 	const unit = validateUnit(input.unit);
 	const expiresOn = validateDate(input.expiresOn);
@@ -275,26 +275,26 @@ export async function addStock(ctx: ActorContext, input: AddStockInput) {
 	return runOperation(
 		{ operationId: input.operationId, userId: ctx.userId, kind: 'add_stock', payload },
 		async (tx) => {
-			await assertMember(tx, ctx.householdId, ctx.userId);
-			let ingredientId = input.ingredientId;
-			if (!ingredientId) {
-				if (!input.newIngredientName)
-					throw new AppError(400, 'Choose an ingredient or name a new one');
-				// A typed name that is exactly a catalog name or curated alias ("scallions")
-				// joins that identity instead of starting a private duplicate.
-				const known = await resolveIngredientName(tx, ctx.userId, input.newIngredientName);
-				ingredientId =
-					known?.ingredientId ??
-					(await createCustomIngredient(tx, ctx.userId, input.newIngredientName, input.category))
-						.id;
-			} else {
-				await assertIngredientsVisible(tx, ctx.userId, [ingredientId]);
+			await lockHousehold(tx, ctx.householdId, { pantry: true }, ctx.userId);
+			let linkedIngredientId: string | null = null;
+			if (input.barcode && input.ingredientId) {
+				const [link] = await tx
+					.select({ ingredientId: barcodeLinks.ingredientId })
+					.from(barcodeLinks)
+					.where(
+						and(
+							eq(barcodeLinks.householdId, ctx.householdId),
+							eq(barcodeLinks.gtin, input.barcode.gtin)
+						)
+					);
+				linkedIngredientId = link?.ingredientId ?? null;
 			}
-			const [{ name }] = await tx
-				.select({ name: ingredients.name })
-				.from(ingredients)
-				.where(eq(ingredients.id, ingredientId));
-			await lockHousehold(tx, ctx.householdId, { pantry: true });
+			const { ingredientId, name } = await selectStockIngredient(
+				tx,
+				ctx.userId,
+				input,
+				linkedIngredientId
+			);
 			const eventId = await insertEvent(tx, {
 				householdId: ctx.householdId,
 				kind: 'add_stock',

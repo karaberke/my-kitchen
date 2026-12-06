@@ -1,13 +1,8 @@
 export const TEST_DATABASE_NAME = 'recipe_test';
 
 /** @param {string | undefined} value */
-export function assertTestDatabaseUrl(value) {
-	let url;
-	try {
-		url = new URL(value ?? '');
-	} catch {
-		// Every refusal uses a fixed message; connection strings contain secrets.
-	}
+export function assertTestDatabaseUrl(value = '') {
+	const url = URL.parse(value);
 	if (
 		!url ||
 		!['postgres:', 'postgresql:'].includes(url.protocol) ||
@@ -19,7 +14,7 @@ export function assertTestDatabaseUrl(value) {
 	) {
 		throw new Error('Test commands require DATABASE_URL to select recipe_test.');
 	}
-	return /** @type {string} */ (value);
+	return value;
 }
 
 /** @param {unknown} name */

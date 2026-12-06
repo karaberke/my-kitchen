@@ -3,7 +3,6 @@ import { getRequestEvent } from '$app/server';
 import { asAppError, ReviewConflict, type ReviewDetail } from '$lib/server/errors';
 import { parseAmount } from '$lib/shared/amount-parse';
 import type { Dec } from '$lib/shared/decimal';
-import { match as isUuid } from '../../params/uuid';
 
 /**
  * How long a viewer's own browser may reuse media it already fetched.
@@ -48,7 +47,10 @@ export function downloadResponse(body: string, contentType: string, filename?: s
 	return new Response(body, { headers });
 }
 
-export function applyResponsePolicy(event: RequestEvent, response: Response): Response {
+export function applyResponsePolicy(
+	event: Pick<RequestEvent, 'url'>,
+	response: Response
+): Response {
 	const headers = response.headers;
 	const path = event.url.pathname;
 
@@ -72,22 +74,12 @@ export function applyResponsePolicy(event: RequestEvent, response: Response): Re
 	headers.set('x-content-type-options', 'nosniff');
 	headers.set('referrer-policy', 'strict-origin-when-cross-origin');
 	headers.set('x-frame-options', 'DENY');
-	// The barcode scanner needs the camera, and only this origin gets it. The
-	// microphone is for spoken questions in cook mode, so only that page gets it;
-	// location is refused to everyone, this app included.
-	const microphone = isCookPage(path) ? '(self)' : '()';
-	headers.set('permissions-policy', `camera=(self), microphone=${microphone}, geolocation=()`);
+	headers.set('permissions-policy', 'camera=(self), microphone=(), geolocation=()');
 	// Only over https: a plain-http LAN install would lock itself out of its own
 	// hostname for a year. The Content-Security-Policy comes from kit.csp.
 	if (event.url.protocol === 'https:')
 		headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
 	return response;
-}
-
-/** The cook-mode page `/recipes/<uuid>/cook`, with the same id check as its route. */
-function isCookPage(path: string): boolean {
-	const m = /^\/recipes\/([^/]+)\/cook$/.exec(path);
-	return m !== null && isUuid(m[1]);
 }
 
 function isPublicStaticAsset(path: string): boolean {
@@ -109,15 +101,14 @@ function rethrowAsHttp(err: unknown): never {
  * Map application errors thrown inside loads and endpoints to HTTP statuses
  * (404 stays 404, 401/403 stay what they are) instead of generic 500s.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function guard<F extends (event: any) => any>(fn: F): F {
-	return (async (event: Parameters<F>[0]) => {
+export function guard<Args extends [] | [unknown], Result>(fn: (...args: Args) => Result) {
+	return async (...args: Args) => {
 		try {
-			return await fn(event);
+			return await fn(...args);
 		} catch (err) {
 			rethrowAsHttp(err);
 		}
-	}) as F;
+	};
 }
 
 /**
@@ -168,6 +159,16 @@ export function formText(fd: FormData, name: string): string {
 /** A form field as text, null when it is missing or blank. */
 export function formTextOrNull(fd: FormData, name: string): string | null {
 	return formText(fd, name) || null;
+}
+
+/** Sorted row numbers captured by the field-name pattern, one per posted row. */
+export function formRowIndexes(fd: FormData, pattern: RegExp): number[] {
+	const indexes = new Set<number>();
+	for (const key of fd.keys()) {
+		const match = pattern.exec(key);
+		if (match) indexes.add(Number(match[1]));
+	}
+	return [...indexes].sort((a, b) => a - b);
 }
 
 /** The `expectedRevision` field; -1, which no row has, when it is missing. */

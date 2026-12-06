@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { assertMember } from '$lib/server/access';
 import type { DbOrTx, Tx } from '$lib/server/db';
 import {
 	households,
@@ -11,35 +12,43 @@ import { Dec } from '$lib/shared/decimal';
 import { convertAmount, unitsCompatible, type Convention } from '$lib/shared/units';
 import { AppError } from '$lib/server/errors';
 
-/**
- * Lock order for every inventory transaction:
- *   1. household row (UPDATE ... bumps the revision counter and takes the lock)
- *   2. stock lots, ordered by id, FOR UPDATE
- * Keeping this order everywhere makes deadlocks impossible between app
- * transactions; the guarded UPDATE on quantity is the last line of defence.
- */
+const revisionColumns = {
+	pantryRevision: households.pantryRevision,
+	groceryRevision: households.groceryRevision,
+	planRevision: households.planRevision
+};
+type RevisionChanges = { pantry?: boolean; grocery?: boolean; plan?: boolean };
+
+export function bumpHouseholdRevisions(tx: Tx, householdId: string, changes: RevisionChanges) {
+	return tx
+		.update(households)
+		.set({
+			pantryRevision: changes.pantry ? sql`${households.pantryRevision} + 1` : undefined,
+			groceryRevision: changes.grocery ? sql`${households.groceryRevision} + 1` : undefined,
+			planRevision: changes.plan ? sql`${households.planRevision} + 1` : undefined
+		})
+		.where(eq(households.id, householdId))
+		.returning(revisionColumns);
+}
+
+/** Lock the household before its lots. Known changes can advance revisions in the locking statement. */
 export async function lockHousehold(
 	tx: Tx,
 	householdId: string,
-	bump: { pantry?: boolean; grocery?: boolean; plan?: boolean }
+	bump: RevisionChanges,
+	memberId?: string
 ) {
-	const [row] = await tx
-		.update(households)
-		.set({
-			pantryRevision: bump.pantry
-				? sql`${households.pantryRevision} + 1`
-				: households.pantryRevision,
-			groceryRevision: bump.grocery
-				? sql`${households.groceryRevision} + 1`
-				: households.groceryRevision,
-			planRevision: bump.plan ? sql`${households.planRevision} + 1` : households.planRevision
-		})
-		.where(eq(households.id, householdId))
-		.returning({
-			pantryRevision: households.pantryRevision,
-			groceryRevision: households.groceryRevision,
-			planRevision: households.planRevision
-		});
+	if (memberId !== undefined) await assertMember(tx, householdId, memberId);
+	const [row] =
+		bump.pantry || bump.grocery || bump.plan
+			? await bumpHouseholdRevisions(tx, householdId, bump)
+			: await tx
+					.select(revisionColumns)
+					.from(households)
+					.where(eq(households.id, householdId))
+					.for('no key update');
+	// A removal or household deletion may have committed while the lock waited.
+	if (memberId !== undefined) await assertMember(tx, householdId, memberId);
 	if (!row) throw new AppError(404, 'Household not found');
 	return row;
 }

@@ -52,7 +52,7 @@
 				? `The assistant suggested ${found} of ${batch.length}. Check each row, then press the button at the end.`
 				: 'The assistant is not sure about any of these. Choose a match yourself.';
 		} catch (err) {
-			suggestError = remoteErrorMessage(err, 'Could not reach the server. Check your connection.');
+			suggestError = remoteErrorMessage(err);
 		} finally {
 			suggesting = false;
 		}

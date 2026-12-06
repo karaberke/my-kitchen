@@ -1,10 +1,7 @@
-import { isRedirect } from '@sveltejs/kit';
 import { actionError, formText, guard } from '$lib/server/http';
 import type { Actions, PageServerLoadEvent } from './$types';
-import { db } from '$lib/server/db';
 import { requireUser } from '$lib/server/access';
 import { handleRecipeSubmit } from '$lib/server/recipe-form';
-import { attachToRecipe } from '$lib/server/media/attachments';
 import { importRecipe } from '$lib/server/recipe-import';
 import { llmEnabled } from '$lib/server/llm/client';
 import { match as isUuid } from '../../../../params/uuid';
@@ -22,7 +19,7 @@ export const load = guard((event: PageServerLoadEvent) => {
 	return { title: TITLES[kind], kind, aiEnabled: llmEnabled() };
 });
 
-export const actions: Actions = {
+export const actions = {
 	parse: async (event) => {
 		try {
 			const user = requireUser(event);
@@ -54,19 +51,9 @@ export const actions: Actions = {
 			return actionError(err);
 		}
 	},
-	save: async (event) => {
-		const user = requireUser(event);
-		// The id rides on the action URL: the form body is consumed by handleRecipeSubmit.
+	save: (event) => {
+		requireUser(event);
 		const attachmentId = event.url.searchParams.get('attachment') ?? '';
-		try {
-			return await handleRecipeSubmit(event, null);
-		} catch (err) {
-			// A successful save redirects to the new recipe; link the source on the way past.
-			if (isRedirect(err) && isUuid(attachmentId)) {
-				const id = err.location.match(/\/recipes\/([^/?#]+)/)?.[1];
-				if (id && isUuid(id)) await attachToRecipe(db, user.id, id, attachmentId);
-			}
-			throw err;
-		}
+		return handleRecipeSubmit(event, null, isUuid(attachmentId) ? attachmentId : null);
 	}
-};
+} satisfies Actions;

@@ -26,7 +26,6 @@
 
 	const planned = $derived(data.days.reduce((n, d) => n + d.entries.length, 0));
 	const daysUsed = $derived(data.days.filter((d) => d.entries.length).length);
-	const anyRecipe = $derived(data.days.some((d) => d.entries.some((e) => e.recipeId)));
 </script>
 
 {#snippet titleAndMeta(x: Parameters<typeof recipeMetaLine>[0] & { title: string })}
@@ -46,16 +45,6 @@
 
 {#if form?.message}<Alert class="mb-3" kind="error">{form.message}</Alert>{/if}
 
-<form method="post" action="?/toGrocery" use:enhance={keepForm}>
-	<input type="hidden" name="start" value={data.start} />
-	<button
-		class="h-[42px] w-full rounded-[14px] border border-sand-dark bg-card text-[12.5px] font-bold hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50"
-		disabled={!anyRecipe}
-		title={anyRecipe ? undefined : 'Plan a recipe first'}
-	>
-		Add this week to grocery list
-	</button>
-</form>
 <div class="px-0.5 pt-2.5 pb-3 text-[11.5px] text-sage">
 	{planned}
 	{planned === 1 ? 'meal' : 'meals'} across {daysUsed} of 7 days

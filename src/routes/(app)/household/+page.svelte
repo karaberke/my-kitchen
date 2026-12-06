@@ -11,7 +11,7 @@
 
 <PageHeader
 	title="Households"
-	subtitle="Pantry and grocery lists belong to the active household. Recipes are yours everywhere."
+	subtitle="Each household shares one pantry and grocery list. Recipes are yours everywhere."
 >
 	<button class="btn-secondary btn-sm" onclick={() => (newOpen = true)}>Create household</button>
 </PageHeader>
@@ -45,7 +45,7 @@
 	</ul>
 {:else}
 	<p class="text-[13px] text-sage">
-		You are not in any household yet. Create one to start a pantry and grocery lists.
+		You are not in any household yet. Create one to start a pantry and grocery list.
 	</p>
 {/if}
 

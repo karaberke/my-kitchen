@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
-import { db, type DbOrTx } from '$lib/server/db';
+import type { DbOrTx } from '$lib/server/db';
 import { mealPlanEntries, recipes } from '$lib/server/db/schema';
 import {
 	assertMember,
@@ -10,8 +10,6 @@ import {
 import { AppError, notFound } from '$lib/server/errors';
 import { lockHousehold } from '$lib/server/inventory';
 import { withTransaction } from '$lib/server/operations';
-import { addBatchesToDraft } from '$lib/server/grocery';
-import { Dec } from '$lib/shared/decimal';
 import { addDays, isIsoDate } from '$lib/shared/time';
 
 const PLAN_DAYS = 7;
@@ -144,31 +142,4 @@ export async function removePlanEntry(ctx: ActorContext, entryId: string): Promi
 			.returning({ id: mealPlanEntries.id });
 		if (!row) throw notFound('That meal is no longer planned');
 	});
-}
-
-/**
- * Add every recipe planned this week to the newest draft grocery list (a new
- * one when there is none; never a list being shopped), at its base servings,
- * all in one transaction. Free-text notes have nothing to shop for and are skipped.
- */
-export async function planWeekToGrocery(ctx: ActorContext, startIso: string): Promise<string> {
-	await assertMember(db, ctx.householdId, ctx.userId);
-	const week = await getWeekPlan(db, ctx.householdId, startIso, ctx.userId);
-	const planned = week
-		.flatMap((d) => d.entries)
-		.flatMap((e) => (e.recipeId ? [{ ...e, recipeId: e.recipeId }] : []));
-	if (!planned.length) throw new AppError(409, 'Nothing planned with a recipe attached yet');
-
-	const { listId } = await addBatchesToDraft(ctx, {
-		listId: null,
-		newListName: 'This week',
-		batches: planned.map((entry) => ({
-			recipeId: entry.recipeId,
-			servings: Dec.from(entry.baseServings ?? '4'),
-			// Same week planned twice adds one batch per entry, not duplicates.
-			clientKey: `plan:${entry.id}`,
-			includeOptional: []
-		}))
-	});
-	return listId;
 }

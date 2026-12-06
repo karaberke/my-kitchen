@@ -6,9 +6,12 @@ import sharp from 'sharp';
 import { db } from '$lib/server/db';
 import { images } from '$lib/server/db/schema';
 import { AppError } from '$lib/server/errors';
-import { storeRecipeImageFromUrl, variantKey } from '$lib/server/media/images';
+import { loadReadableImage, storeRecipeImageFromUrl, variantKey } from '$lib/server/media/images';
 import { storage } from '$lib/server/media/storage';
-import { createUser, resetDb, type TestUser } from './helpers';
+import { removeMember } from '$lib/server/households';
+import { saveRecipeInput } from '$lib/server/recipe-form';
+import { getRecipeDetail, recipeToFormInput } from '$lib/server/recipes';
+import { createUser, joinHousehold, makeChickenRecipe, resetDb, type TestUser } from './helpers';
 
 /**
  * A picture reached over the network, end to end: download, decode, compress,
@@ -47,13 +50,30 @@ afterAll(async () => {
 async function storedBytes(objectKey: string, variant: 'thumb' | 'detail'): Promise<Buffer> {
 	const object = await storage().get(variantKey(objectKey, variant));
 	if (!object) throw new Error(`nothing stored for ${variant}`);
-	const chunks: Uint8Array[] = [];
-	for await (const chunk of object.stream as unknown as AsyncIterable<Uint8Array>)
-		chunks.push(chunk);
-	return Buffer.concat(chunks);
+	return Buffer.from(await new Response(object.stream).arrayBuffer());
 }
 
 describe('storeRecipeImageFromUrl', () => {
+	it('keeps a photo added by a household editor with the recipe after the editor leaves', async () => {
+		const editor = await createUser('Editor');
+		await joinHousehold(editor, user);
+		const recipeId = await makeChickenRecipe(user, 'Chicken', '300');
+		const input = recipeToFormInput(await getRecipeDetail(db, editor.id, recipeId, null));
+		reply = { status: 200, type: 'image/png', body: original };
+		const result = await saveRecipeInput(
+			editor.id,
+			{ ...input, imageUrl: `${origin}/dal.png` },
+			{ recipeId }
+		);
+		expect(result).toEqual({ ok: true, recipeId });
+		const detail = await getRecipeDetail(db, user.id, recipeId, null);
+		expect(detail.image).toBeTruthy();
+		const imageId = detail.image!.id;
+		await removeMember(user.id, user.householdId, editor.id);
+		expect(await loadReadableImage(db, editor.id, imageId)).toBeNull();
+		expect(await loadReadableImage(db, user.id, imageId)).toMatchObject({ id: imageId });
+	});
+
 	it('records the picture it downloaded', async () => {
 		reply = { status: 200, type: 'image/png', body: original };
 		const imageId = await storeRecipeImageFromUrl(user.id, `${origin}/dal.png`);

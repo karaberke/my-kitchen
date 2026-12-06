@@ -3,10 +3,10 @@
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import Alert from '$lib/components/Alert.svelte';
 	import RecipeForm from '$lib/components/RecipeForm.svelte';
-	import type { RecipeFormInput } from '$lib/shared/recipe-input';
+	import type { PageProps } from './$types';
 	import { parseFileInBrowser, parseHtmlInBrowser } from '$lib/client/import-parse';
 
-	let { data, form } = $props();
+	let { data, form }: PageProps = $props();
 
 	let fileName = $state('');
 	let pasted = $state('');
@@ -18,49 +18,15 @@
 	const isUrl = $derived(data.kind === 'url');
 	const ready = $derived(isUrl ? !!link.trim() : !!fileName || !!pasted.trim());
 
-	/**
-	 * What the parse found, remembered on the client. A save that fails comes
-	 * back with errors but no parse result, so holding it here is what keeps the
-	 * review screen — and the user's edits — on screen instead of resetting.
-	 */
-	let review = $state<{
-		source: string;
-		attachmentId: string;
-		filename: string;
-		pageCount: number | null;
-		/** Set for a link import: where the page was fetched from. */
-		url: string;
-		/** Set when the assistant was tried and failed; the normal parse is still shown. */
-		assistantError: string | null;
-		input: RecipeFormInput;
-		/** catalog names for the links the import proposed, keyed by ingredient id */
-		identityLabels: Record<string, string>;
-	} | null>(null);
-	/** Set when the assistant took the file: it reads in the background and saves a draft. */
-	const started = $derived(
-		form && 'assistantJob' in form && form.assistantJob
-			? (form.assistantJob as { id: string; title: string })
-			: null
-	);
+	// A failed save returns the edited fields. Keep the original parse for its source details.
+	type ParsedImport = Extract<PageProps['form'], { parsed: boolean }>;
+	let review = $state<ParsedImport | null>(null);
+	const started = $derived(form?.assistantJob);
 	$effect(() => {
-		if (form && 'parsed' in form && form.parsed && !started)
-			review = {
-				source: String(form.source ?? 'text'),
-				attachmentId: String(form.attachmentId ?? ''),
-				filename: String(form.filename ?? 'source file'),
-				pageCount: (form.pageCount as number | null) ?? null,
-				url: String(form.url ?? ''),
-				assistantError: typeof form.assistantError === 'string' ? form.assistantError : null,
-				input: form.input as RecipeFormInput,
-				identityLabels:
-					('identityLabels' in form ? (form.identityLabels as Record<string, string>) : {}) ?? {}
-			};
+		if (form?.parsed && !started) review = form;
 	});
 	const saveAction = $derived(
 		review?.attachmentId ? `?/save&attachment=${review.attachmentId}` : '?/save'
-	);
-	const submitted = $derived(
-		form && 'input' in form ? (form.input as RecipeFormInput | undefined) : undefined
 	);
 </script>
 
@@ -128,11 +94,11 @@
 			</p>
 		{/if}
 	</div>
-	{#key submitted ?? review.input}
+	{#key form?.input ?? review.input}
 		<RecipeForm
 			mode="new"
 			action={saveAction}
-			initial={submitted ?? review.input}
+			initial={form?.input ?? review.input}
 			identityLabels={review.identityLabels}
 			errors={form?.errors ?? {}}
 			message={form?.message ?? ''}

@@ -5,7 +5,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { auth } from '$lib/server/auth';
-import { listMemberships } from '$lib/server/households';
+import { acceptInvite, createInvite, listMemberships } from '$lib/server/households';
 import { Dec } from '$lib/shared/decimal';
 import type { ActorContext } from '$lib/server/access';
 import { createRecipe } from '$lib/server/recipes';
@@ -58,6 +58,7 @@ export async function holdDatabaseTransaction(
 		throw err;
 	}
 	return {
+		pid,
 		async waitForBlocked(count = 1, completed: () => boolean = () => false) {
 			await vi.waitUntil(
 				async () => {
@@ -106,6 +107,12 @@ export async function createUser(name: string): Promise<TestUser> {
 	const memberships = await listMemberships(db, userId);
 	const householdId = memberships[0].householdId;
 	return { id: userId, name, email, householdId, ctx: { userId, actorName: name, householdId } };
+}
+
+export async function joinHousehold(member: TestUser, owner: TestUser): Promise<ActorContext> {
+	const invite = await createInvite(db, owner.id, owner.householdId);
+	await acceptInvite(member.id, invite.token);
+	return { ...member.ctx, householdId: owner.householdId };
 }
 
 /**

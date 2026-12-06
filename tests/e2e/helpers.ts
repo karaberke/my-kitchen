@@ -36,6 +36,7 @@ export async function createRecipe(
 		servings?: string;
 		ingredient?: { amount: string; unit: string; name: string; match?: string };
 		step?: string;
+		imagePath?: string;
 		draft?: boolean;
 		tags?: string;
 	}
@@ -57,6 +58,7 @@ export async function createRecipe(
 		}
 	}
 	if (opts.step) await page.locator('#step-0-text').fill(opts.step);
+	if (opts.imagePath) await page.locator('#image').setInputFiles(opts.imagePath);
 	await page.getByRole('button', { name: opts.draft ? 'Save draft' : 'Save recipe' }).click();
 	await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
 	return page.url().split('/').pop()!;

@@ -12,12 +12,16 @@ import {
 } from './helpers';
 import {
 	createRecipe,
+	deleteRecipe,
 	getRecipeDetail,
 	listRecipes,
 	parseListParams,
+	recipeToFormInput,
+	setRecipeArchived,
 	setRecipeShare,
 	updateRecipe
 } from '$lib/server/recipes';
+import { saveRecipeInput } from '$lib/server/recipe-form';
 import {
 	acceptInvite,
 	createInvite,
@@ -61,15 +65,24 @@ describe('identity, ownership and isolation', () => {
 		const detail = await getRecipeDetail(db, bob.id, recipeId, alice.householdId);
 		expect(detail.title).toBe('Alice roast');
 		expect(detail.isOwner).toBe(false);
-		// members can view but not edit
+		const input = { ...recipeToFormInput(detail), title: 'Our Sunday roast' };
+		await expect(saveRecipeInput(bob.id, input, { recipeId })).resolves.toEqual({
+			ok: true,
+			recipeId
+		});
+		const updated = await getRecipeDetail(db, alice.id, recipeId, null);
+		expect(updated).toMatchObject({
+			title: input.title,
+			isOwner: true,
+			revision: detail.revision + 1
+		});
 		await expect(
-			updateRecipe(
-				bob.id,
-				recipeId,
-				{ ...(await import('./helpers')).recipeInput({ ingredients: [] }), title: 'hacked' },
-				null
-			)
-		).rejects.toMatchObject({ status: 404 });
+			saveRecipeInput(alice.id, { ...input, title: 'Stale' }, { recipeId })
+		).resolves.toMatchObject({ ok: false, status: 409 });
+		await expect(deleteRecipe(bob.id, recipeId)).rejects.toMatchObject({ status: 404 });
+		await expect(setRecipeShare(bob.id, recipeId, bob.householdId, true)).rejects.toMatchObject({
+			status: 404
+		});
 		const listed = await listRecipes(
 			db,
 			bob.id,
@@ -79,9 +92,58 @@ describe('identity, ownership and isolation', () => {
 		expect(listed.items.map((r) => r.id)).toContain(recipeId);
 
 		await setRecipeShare(alice.id, recipeId, alice.householdId, false);
+		await expect(
+			saveRecipeInput(bob.id, recipeToFormInput(updated), { recipeId })
+		).resolves.toMatchObject({ ok: false, status: 404 });
 		await expect(getRecipeDetail(db, bob.id, recipeId, alice.householdId)).rejects.toMatchObject({
 			status: 404
 		});
+	});
+
+	it('preserves linked private ingredients across shared edits and validates newly selected ones', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await acceptInvite(bob.id, (await createInvite(db, alice.id, alice.householdId)).token);
+		const blend = await createCustomIngredient(db, alice.id, 'Family spice blend');
+		const privateBlend = await createCustomIngredient(db, alice.id, 'Other spice blend');
+		const glaze = await createCustomIngredient(db, bob.id, 'Family glaze');
+		const ingredient = {
+			position: 0,
+			name: blend.name,
+			ingredientId: blend.id,
+			amount: d(1),
+			unit: 'g',
+			preparation: '',
+			groupName: '',
+			optional: false,
+			createIdentity: false
+		};
+		const value = recipeInput({ ingredients: [ingredient] });
+		const recipeId = await createRecipe(alice.id, value);
+		const contribution = { ...ingredient, name: glaze.name, ingredientId: glaze.id, position: 1 };
+		const revised = { ...value, ingredients: [ingredient, contribution] };
+		await expect(updateRecipe(bob.id, recipeId, revised, 1)).resolves.toMatchObject({
+			revision: 2
+		});
+		await expect(updateRecipe(alice.id, recipeId, revised, 2)).resolves.toMatchObject({
+			revision: 3
+		});
+		await expect(
+			updateRecipe(
+				bob.id,
+				recipeId,
+				{
+					...value,
+					ingredients: [{ ...ingredient, ingredientId: privateBlend.id }]
+				},
+				3
+			)
+		).rejects.toMatchObject({ status: 400 });
+		await setRecipeArchived(alice.id, recipeId, true);
+		await expect(updateRecipe(bob.id, recipeId, revised, 3)).rejects.toMatchObject({ status: 409 });
+		await setRecipeArchived(alice.id, recipeId, true);
+		await updateRecipe(bob.id, recipeId, revised, 4);
+		expect((await getRecipeDetail(db, alice.id, recipeId, null)).status).toBe('archived');
 	});
 
 	it('revoking membership denies subsequent household reads and writes', async () => {

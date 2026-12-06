@@ -8,7 +8,8 @@ import {
 	type IngredientSuggestion
 } from '$lib/server/ingredients';
 import { INGREDIENT_MATCH_MAX_NAMES } from '$lib/shared/assistant-limits';
-import { cleanChatText } from '$lib/shared/text';
+import { singular } from '$lib/shared/ingredient-name';
+import { cleanChatText, normalizeName } from '$lib/shared/text';
 import { claimLlmCall, completeJson, type LlmCallOptions } from './client';
 import { INGREDIENT_PICK_SYSTEM, INGREDIENT_PICK_TASK } from './prompts';
 
@@ -50,10 +51,33 @@ export function pickUserText(asked: ReadonlyMap<string, readonly IngredientSugge
 	return INGREDIENT_PICK_TASK + blocks.join('\n');
 }
 
+/** Keep bracketed and comma-separated qualifiers when comparing an assistant pick. */
+function pickNameKey(name: string): string {
+	return normalizeName(name)
+		.split(/[\s-]+/)
+		.filter(Boolean)
+		.map((word) => {
+			const single = singular(word) ?? word;
+			return single === 'yoghurt' ? 'yogurt' : single;
+		})
+		.sort()
+		.join(' ');
+}
+
+function sameFood(name: string, candidate: IngredientSuggestion): boolean {
+	const key = pickNameKey(name);
+	return (
+		!!key &&
+		(key === pickNameKey(candidate.name) ||
+			(candidate.matchedAlias !== null && key === pickNameKey(candidate.matchedAlias)))
+	);
+}
+
 /**
  * Check the model's picks: a pick must be a 1-based index into that name's
- * candidates, and the name must be one that was asked. Anything else, and
- * every name the reply leaves out, is null. Repeated names keep the first answer.
+ * candidates, the name must be one that was asked, and all its words must
+ * match the candidate name or curated alias. Anything else, and every name
+ * the reply leaves out, is null. Repeated names keep the first answer.
  */
 export function checkPicks(
 	asked: ReadonlyMap<string, readonly IngredientSuggestion[]>,
@@ -67,8 +91,9 @@ export function checkPicks(
 		if (!candidates || answered.has(r.name)) continue;
 		answered.add(r.name);
 		const pick = r.pick;
-		if (pick !== null && Number.isInteger(pick) && pick >= 1 && pick <= candidates.length)
-			out[r.name] = candidates[pick - 1];
+		if (pick === null || !Number.isInteger(pick) || pick < 1 || pick > candidates.length) continue;
+		const candidate = candidates[pick - 1];
+		if (sameFood(r.name, candidate)) out[r.name] = candidate;
 	}
 	return out;
 }

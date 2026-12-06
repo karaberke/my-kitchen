@@ -117,6 +117,30 @@ describe('parseGroceryEntry', () => {
 		expect(read('2 eggs')).toEqual({ amount: '2', unit: null, name: 'eggs' });
 	});
 
+	it('multiplies a container count by its labelled size and preserves equivalent measures', () => {
+		expect(read('2 cans (400 g) chickpeas')).toEqual({
+			amount: '800',
+			unit: 'g',
+			name: 'chickpeas'
+		});
+		expect(read('3 bottles (0.75 l) cider')).toEqual({ amount: '2.25', unit: 'l', name: 'cider' });
+		expect(read('2 lb (907 g) flour')).toEqual({ amount: '907', unit: 'g', name: 'flour' });
+		expect(read('2 cloves (6 g) garlic')).toEqual({ amount: '6', unit: 'g', name: 'garlic' });
+		expect(read('1/2 can (400 g) crushed tomatoes')).toEqual({
+			amount: '200',
+			unit: 'g',
+			name: 'crushed tomatoes'
+		});
+		expect(read('2 cans (400 g each) tomatoes')).toEqual(read('2 cans (800 g total) tomatoes'));
+		expect(read('2 cans (800 g total) tomatoes')).toEqual({
+			amount: '800',
+			unit: 'g',
+			name: 'tomatoes'
+		});
+		expect(read('2–3 cans (400 g) chickpeas')).toBeNull();
+		expect(read('5000 boxes (2000 g) oats')).toBeNull();
+	});
+
 	it('keeps a multiplier or a second number as typed', () => {
 		expect(read('2x tins chopped tomatoes 400g')).toBeNull();
 		expect(read('2 x eggs')).toBeNull();

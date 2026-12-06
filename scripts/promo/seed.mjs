@@ -203,8 +203,8 @@ try {
 			if (stock.name === 'olive oil') oliveOilLotId = lot.id;
 		}
 		const [list] = await tx`
-			insert into grocery_list (household_id, name, created_by)
-			values (${householdId}, 'Next shop', ${userId}) returning id`;
+			insert into grocery_list (household_id, name, status, created_by)
+			values (${householdId}, 'Grocery list', 'checklist', ${userId}) returning id`;
 		groceryListId = list.id;
 		const supportingMeals = [
 			{

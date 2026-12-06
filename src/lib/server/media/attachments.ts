@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
-import { db, type DbOrTx } from '$lib/server/db';
+import { db, type DbOrTx, type Tx } from '$lib/server/db';
 import { recipeAttachments, recipes } from '$lib/server/db/schema';
 import { recipeReadableBy } from '$lib/server/access';
 import { AppError } from '$lib/server/errors';
@@ -81,25 +81,18 @@ export async function loadReadableAttachment(dbx: DbOrTx, userId: string, attach
 	return shared ? row : null;
 }
 
-/** Claim an attachment for a recipe the user owns. Ignores anything not theirs. */
-export async function attachToRecipe(
-	dbx: DbOrTx,
+/** Keep an owned source out of the sweep until the recipe referencing it commits. */
+export async function lockOwnedAttachment(
+	tx: Tx,
 	userId: string,
-	recipeId: string,
 	attachmentId: string
-): Promise<void> {
-	await dbx.transaction(async (tx) => {
-		const [own] = await tx
-			.select({ id: recipeAttachments.id })
-			.from(recipeAttachments)
-			.where(and(eq(recipeAttachments.id, attachmentId), eq(recipeAttachments.ownerUserId, userId)))
-			.for('share');
-		if (!own) return;
-		await tx
-			.update(recipes)
-			.set({ sourceAttachmentId: attachmentId })
-			.where(and(eq(recipes.id, recipeId), eq(recipes.ownerUserId, userId)));
-	});
+): Promise<string | null> {
+	const [attachment] = await tx
+		.select({ id: recipeAttachments.id })
+		.from(recipeAttachments)
+		.where(and(eq(recipeAttachments.id, attachmentId), eq(recipeAttachments.ownerUserId, userId)))
+		.for('share');
+	return attachment?.id ?? null;
 }
 
 /**

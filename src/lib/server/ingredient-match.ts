@@ -1,10 +1,10 @@
-import { eq, isNull, or } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { db, type DbOrTx } from '$lib/server/db';
 import { requireUserApi } from '$lib/server/access';
 import { ingredientAliases, ingredients } from '$lib/server/db/schema';
-import { INGREDIENT_NAME_MAX } from '$lib/server/ingredients';
-import { matchCandidates } from '$lib/shared/ingredient-name';
+import { catalogOrOwnedBy, INGREDIENT_NAME_MAX } from '$lib/server/ingredients';
+import { matchCandidates, type IngredientNameForm } from '$lib/shared/ingredient-name';
 import { isAttributeWord } from '$lib/shared/ingredient-attributes';
 import { normalizeName } from '$lib/shared/text';
 
@@ -36,12 +36,12 @@ export interface IdentityHit {
 }
 
 /**
- * Every name and alias of the catalog and of the user's own identities. The
- * catalog is small (a few hundred rows), so callers read it whole and compare
- * here; that allows rules SQL cannot index for.
+ * Every name and alias of the catalog and of the user's own identities; a null
+ * user reads the shared catalog only. The catalog is small (a few hundred rows),
+ * so callers read it whole and compare here; that allows rules SQL cannot index for.
  */
-export async function loadIdentities(dbx: DbOrTx, userId: string): Promise<IdentityRow[]> {
-	const scope = or(isNull(ingredients.ownerUserId), eq(ingredients.ownerUserId, userId));
+export async function loadIdentities(dbx: DbOrTx, userId: string | null): Promise<IdentityRow[]> {
+	const scope = userId === null ? isNull(ingredients.ownerUserId) : catalogOrOwnedBy(userId);
 	const [nameRows, aliasRows] = await Promise.all([
 		dbx
 			.select({
@@ -155,22 +155,27 @@ export function groupKey(name: string): string {
 export async function resolveIngredientName(
 	dbx: DbOrTx,
 	userId: string,
-	name: string
+	name: string,
+	form: IngredientNameForm = 'recipe-line'
 ): Promise<IdentityHit | null> {
-	return (await resolveIngredientNames(dbx, userId, [name])).get(name) ?? null;
+	return (await resolveIngredientNames(dbx, userId, [name], form)).get(name) ?? null;
 }
 
-/** `resolveIngredientName` for many names, with one read of the identities. */
+/**
+ * `resolveIngredientName` for many names, with one read of the identities. A
+ * null user resolves against the shared catalog only.
+ */
 export async function resolveIngredientNames(
 	dbx: DbOrTx,
-	userId: string,
-	names: string[]
+	userId: string | null,
+	names: string[],
+	form: IngredientNameForm = 'recipe-line'
 ): Promise<Map<string, IdentityHit | null>> {
 	const out = new Map<string, IdentityHit | null>(names.map((n) => [n, null]));
 	// Too long to be a name; the caller's own validation rejects it.
 	const open = names
 		.filter((n) => n.trim().length <= INGREDIENT_NAME_MAX)
-		.map((n) => [n, matchCandidates(n)] as const)
+		.map((n) => [n, matchCandidates(n, form)] as const)
 		.filter(([, candidates]) => candidates.length);
 	if (!open.length) return out;
 	// Every identity per text, not only the best one: two identities with an equal text are a doubt.

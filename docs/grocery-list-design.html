@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+		/>
+		<meta name="theme-color" content="#fcf8ed" />
+		<title>Grocery list · My Kitchen</title>
+		<style>
+			:root {
+				color-scheme: light;
+				--cream: #fcf8ed;
+				--card: #fffdf6;
+				--linen: #efe9d8;
+				--sand: #e4dbc4;
+				--ink: #2e3327;
+				--moss: #4e5a45;
+				--leaf: #3c6543;
+				--pale: #e7efdc;
+				--brick: #8a4436;
+				--serif: 'Libre Baskerville', Georgia, serif;
+				font:
+					100%/1.45 'Public Sans',
+					system-ui,
+					sans-serif;
+				color: var(--ink);
+				background: var(--cream);
+				-webkit-tap-highlight-color: transparent;
+				-webkit-text-size-adjust: 100%;
+			}
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				min-height: 100svh;
+			}
+			h2,
+			p,
+			ul {
+				margin: 0;
+			}
+			button,
+			input,
+			select {
+				color: inherit;
+				font: inherit;
+			}
+			button,
+			summary,
+			.check-target {
+				cursor: pointer;
+				touch-action: manipulation;
+				user-select: none;
+			}
+			button {
+				border: 0;
+				background: transparent;
+			}
+			:focus-visible {
+				outline: 3px solid var(--leaf);
+				outline-offset: 3px;
+			}
+			[hidden] {
+				display: none !important;
+			}
+			.sr-only {
+				position: absolute;
+				width: 1px;
+				height: 1px;
+				padding: 0;
+				overflow: hidden;
+				clip-path: inset(50%);
+				white-space: nowrap;
+			}
+			.wrap {
+				max-width: 46rem;
+				margin-inline: auto;
+				padding-left: max(20px, env(safe-area-inset-left));
+				padding-right: max(20px, env(safe-area-inset-right));
+			}
+			.masthead {
+				border-bottom: 1px solid var(--sand);
+				padding-top: env(safe-area-inset-top);
+			}
+			.masthead .wrap {
+				min-height: 54px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 1rem;
+			}
+			.brand {
+				font: bold 1.18rem var(--serif);
+				color: var(--leaf);
+			}
+			.preview-label {
+				font-size: 0.8rem;
+				color: var(--moss);
+			}
+			main {
+				padding-block: clamp(24px, 5vw, 48px) max(32px, env(safe-area-inset-bottom));
+			}
+			h2 {
+				font-family: var(--serif);
+				font-size: 1.58rem;
+				font-weight: 400;
+				letter-spacing: -0.025em;
+				line-height: 1.15;
+			}
+			.add-row {
+				display: flex;
+				gap: 8px;
+			}
+			input:not([type='checkbox']),
+			select {
+				background: var(--card);
+				border: 1px solid #bfb7a3;
+				border-radius: 0.7rem;
+				width: 100%;
+				min-width: 0;
+				min-height: 46px;
+				padding: 0.65rem 0.82rem;
+				font-size: 1rem;
+			}
+			input::placeholder {
+				color: #67705f;
+			}
+			.add-row input {
+				flex: 1;
+			}
+			.primary,
+			.secondary {
+				min-height: 46px;
+				border-radius: 0.72rem;
+				font-weight: 650;
+				padding: 0.55rem 1.05rem;
+			}
+			.primary {
+				color: white;
+				background: var(--leaf);
+			}
+			.secondary {
+				color: var(--ink);
+				border: 1px solid #bfb7a3;
+				background: var(--card);
+			}
+			button:active,
+			summary:active {
+				background: var(--linen);
+			}
+			.primary:active {
+				background: #284a2d;
+			}
+			.quantity summary {
+				width: fit-content;
+				min-height: 44px;
+				padding-block: 0.75rem;
+				color: var(--moss);
+				font-size: 0.85rem;
+				font-weight: 600;
+			}
+			.fields-pair {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+				gap: 12px;
+			}
+			.quantity .fields-pair {
+				max-width: 24rem;
+				padding: 2px 0 10px;
+			}
+			.field-label {
+				display: block;
+				font-size: 0.82rem;
+				font-weight: 650;
+				margin-bottom: 0.35rem;
+				color: var(--moss);
+			}
+			.list-section {
+				margin-top: 1.2rem;
+			}
+			.list-section + .list-section,
+			#pending-aisles:not(:empty) ~ #checked-section {
+				margin-top: 1.75rem;
+			}
+			.section-heading {
+				display: flex;
+				align-items: baseline;
+				flex-wrap: wrap;
+				gap: 0.55rem;
+				margin-bottom: 0.6rem;
+			}
+			.aisle-summary {
+				width: fit-content;
+				min-height: 44px;
+				padding: 0.35rem 0.65rem 0.35rem 0.2rem;
+				border-radius: 0.65rem;
+			}
+			.aisle-group[open] > .aisle-summary {
+				margin-bottom: 0.6rem;
+			}
+			.aisle-summary h2 {
+				display: inline-flex;
+				align-items: baseline;
+				gap: 0.55rem;
+				vertical-align: middle;
+			}
+			#remove-checked {
+				margin-inline-start: auto;
+			}
+			.count {
+				font-family: 'Public Sans', system-ui, sans-serif;
+				font-size: 0.85rem;
+				letter-spacing: 0;
+				color: var(--moss);
+				font-variant-numeric: tabular-nums;
+			}
+			.items {
+				list-style: none;
+				padding: 0;
+				background: var(--card);
+				border: 1px solid var(--sand);
+				border-radius: 1rem;
+				overflow: clip;
+				box-shadow: 0 2px 4px #35472c07;
+			}
+			.item {
+				display: flex;
+				align-items: center;
+				min-height: 64px;
+				padding-inline: 5px 8px;
+			}
+			.item + .item {
+				border-top: 1px solid var(--linen);
+			}
+			.check-target {
+				min-width: 46px;
+				min-height: 54px;
+				display: grid;
+				place-items: center;
+				border-radius: 0.65rem;
+			}
+			.check-target:active {
+				background: var(--pale);
+			}
+			.check-target input {
+				width: 22px;
+				height: 22px;
+				margin: 0;
+				cursor: pointer;
+				accent-color: var(--leaf);
+			}
+			.item-body {
+				flex: 1;
+				min-width: 0;
+				min-height: 56px;
+				display: flex;
+				align-items: center;
+				gap: 0.65rem;
+				padding: 0.55rem 0.45rem;
+				border-radius: 0.6rem;
+				text-align: left;
+			}
+			.item-name {
+				flex: 1;
+				min-width: 0;
+				overflow-wrap: anywhere;
+				font-weight: 650;
+			}
+			.item-quantity {
+				color: var(--moss);
+				font-size: 0.9rem;
+				font-variant-numeric: tabular-nums;
+			}
+			.edit-label,
+			.remove-item {
+				color: var(--leaf);
+				font-size: 0.82rem;
+				font-weight: 650;
+			}
+			.edit-label {
+				margin-left: 0.2rem;
+				padding: 0.4rem 0.48rem;
+			}
+			.remove-item {
+				color: var(--brick);
+				min-height: 46px;
+				padding-inline: 0.5rem;
+				border-radius: 0.5rem;
+			}
+			.checked .item-name {
+				color: var(--moss);
+				text-decoration: line-through;
+				font-weight: 500;
+			}
+			.empty {
+				padding: 1rem;
+				color: var(--moss);
+				background: var(--card);
+				border: 1px solid var(--sand);
+				border-radius: 1rem;
+			}
+			.footer {
+				margin-top: 2.2rem;
+				padding-top: 0.8rem;
+				border-top: 1px solid var(--sand);
+				color: var(--moss);
+			}
+			.reset {
+				font-size: 0.84rem;
+				min-height: 44px;
+				border-radius: 0.5rem;
+				text-decoration: underline;
+				text-underline-offset: 0.15rem;
+			}
+			dialog {
+				padding: 0;
+				width: min(29rem, calc(100% - 2rem));
+				max-height: calc(100dvh - 2rem);
+				border: 1px solid var(--sand);
+				border-radius: 1.2rem;
+				background: var(--card);
+				color: var(--ink);
+				box-shadow: 0 12px 50px #252e2240;
+				overflow: auto;
+				overscroll-behavior: contain;
+			}
+			dialog::backdrop {
+				background: #29312472;
+			}
+			body:has(dialog[open]) {
+				overflow: hidden;
+			}
+			.dialog-head,
+			.dialog-foot {
+				display: flex;
+				align-items: center;
+				gap: 0.5rem;
+			}
+			.dialog-head {
+				justify-content: space-between;
+				padding: 0.85rem 1rem 0.4rem 1.3rem;
+			}
+			.dialog-head h2 {
+				font-size: 1.65rem;
+			}
+			.close {
+				width: 44px;
+				height: 44px;
+				border-radius: 50%;
+				font-size: 1.65rem;
+				line-height: 1;
+			}
+			.editor-fields {
+				display: grid;
+				gap: 0.9rem;
+				padding: 0.5rem 1.3rem 1.15rem;
+			}
+			.dialog-foot {
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				padding: 0.9rem 1.2rem;
+				border-top: 1px solid var(--sand);
+			}
+			@media (max-width: 32rem) {
+				dialog {
+					position: fixed;
+					inset: auto 0 0;
+					margin: 0 auto;
+					width: 100%;
+					max-width: 100%;
+					max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+					border-radius: 1.2rem 1.2rem 0 0;
+				}
+				.dialog-foot {
+					padding-bottom: max(1rem, env(safe-area-inset-bottom));
+				}
+				.wrap {
+					padding-left: max(14px, env(safe-area-inset-left));
+					padding-right: max(14px, env(safe-area-inset-right));
+				}
+				.item {
+					padding-inline: 2px 4px;
+				}
+				.item-body {
+					gap: 0.35rem;
+				}
+				.dialog-foot .primary,
+				.dialog-foot .secondary {
+					padding-inline: 0.7rem;
+				}
+			}
+			@media (hover: hover) and (pointer: fine) {
+				.item-body:is(button):hover,
+				.check-target:hover,
+				.secondary:hover,
+				.close:hover,
+				.reset:hover,
+				.quantity summary:hover,
+				.aisle-summary:hover {
+					background: var(--linen);
+				}
+				.primary:hover {
+					background: #2d5233;
+				}
+				.remove-item:hover {
+					background: #f6ede9;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<header class="masthead">
+			<div class="wrap">
+				<span class="brand">My Kitchen</span><span class="preview-label">Offline demo</span>
+			</div>
+		</header>
+		<main class="wrap" aria-label="Grocery list">
+			<form id="add-form">
+				<div class="add-row">
+					<label class="sr-only" for="add-name">Add item</label>
+					<input
+						id="add-name"
+						placeholder="Add an item…"
+						maxlength="120"
+						required
+						autocomplete="off"
+						enterkeyhint="done"
+					/>
+					<button class="primary" type="submit">Add</button>
+				</div>
+				<details class="quantity">
+					<summary>Quantity and unit</summary>
+					<div class="fields-pair">
+						<label
+							><span class="field-label">Quantity</span
+							><input
+								id="add-quantity"
+								type="number"
+								inputmode="decimal"
+								min="0.000001"
+								step="any"
+								placeholder="Optional"
+						/></label>
+						<label
+							><span class="field-label">Unit</span
+							><select id="add-unit"></select
+						></label>
+					</div>
+				</details>
+			</form>
+			<div id="pending-aisles"></div>
+			<p class="empty list-section" id="empty" hidden></p>
+			<section class="list-section" id="checked-section" aria-labelledby="checked-title">
+				<div class="section-heading">
+					<h2 id="checked-title">Checked off</h2>
+					<span class="count" id="checked-count"></span>
+					<button type="button" class="remove-item" id="remove-checked">
+						Remove checked items
+					</button>
+				</div>
+				<ul class="items checked" id="checked" aria-labelledby="checked-title"></ul>
+			</section>
+			<footer class="footer">
+				<button type="button" id="reset" class="reset">Reset sample list</button>
+			</footer>
+		</main>
+		<dialog id="editor" aria-labelledby="editor-title">
+			<div class="dialog-head">
+				<h2 id="editor-title">Edit item</h2>
+				<button type="button" class="close" aria-label="Close" title="Close">×</button>
+			</div>
+			<form id="edit-form">
+				<div class="editor-fields">
+					<label
+						><span class="field-label">Item name</span
+						><input id="edit-name" required maxlength="120" autocomplete="off"
+					/></label>
+					<div class="fields-pair">
+						<label
+							><span class="field-label">Quantity</span
+							><input
+								id="edit-quantity"
+								type="number"
+								inputmode="decimal"
+								min="0.000001"
+								step="any"
+								placeholder="Optional"
+						/></label>
+						<label
+							><span class="field-label">Unit</span
+							><select id="edit-unit"></select
+						></label>
+					</div>
+					<label
+						><span class="field-label">Aisle</span
+						><select id="edit-category"></select
+					></label>
+				</div>
+				<div class="dialog-foot">
+					<button class="secondary" id="cancel" type="button">Cancel</button>
+					<button class="primary" type="submit">Save changes</button>
+				</div>
+			</form>
+		</dialog>
+		<div class="sr-only" role="status" id="status"></div>
+		<script>
+			const catalogEntries = [
+				[
+					'Produce',
+					[
+						'apple',
+						'apples',
+						'banana',
+						'bananas',
+						'basil',
+						'cherry tomato',
+						'cherry tomatoes',
+						'fresh basil',
+						'lemon',
+						'lemons',
+						'lime',
+						'limes',
+						'tomato',
+						'tomatoes'
+					]
+				],
+				['Meat & fish', ['chicken', 'salmon']],
+				['Dairy & eggs', ['egg', 'eggs', 'greek yogurt', 'milk', 'yogurt']],
+				['Bakery', ['bread', 'pita', 'pita bread']],
+				['Pantry', ['canned tomatoes', 'chickpeas', 'rice', 'tinned tomatoes']],
+				['Spices', ['cinnamon', 'paprika']],
+				['Frozen', ['frozen peas', 'frozen spinach', 'ice cream']],
+				['Beverages', ['coffee', 'tea']],
+				['Household', ['kitchen roll', 'paper towels']],
+				['Other', []]
+			];
+			const aisles = catalogEntries.map(([aisle]) => aisle);
+			const catalog = new Map();
+			for (const [aisle, names] of catalogEntries) {
+				for (const name of names) catalog.set(name, aisle);
+			}
+			const samples = [
+				{ id: 1, name: 'Cherry tomatoes', quantity: 2, unit: 'package', checked: false },
+				{ id: 2, name: 'Greek yogurt', quantity: 500, unit: 'g', checked: false },
+				{ id: 3, name: 'Lemons', quantity: 3, unit: 'piece', checked: false },
+				{ id: 4, name: 'Fresh basil', quantity: null, unit: '', checked: false },
+				{ id: 5, name: 'Chickpeas', quantity: 2, unit: 'can', checked: true }
+			];
+			const units = [
+				['piece', 'piece', 'pieces'],
+				['bunch', 'bunch', 'bunches'],
+				['package', 'package', 'packages'],
+				['can', 'can', 'cans'],
+				['bottle', 'bottle', 'bottles'],
+				['g', 'g', 'g'],
+				['kg', 'kg', 'kg'],
+				['mg', 'mg', 'mg'],
+				['oz', 'oz', 'oz'],
+				['lb', 'lb', 'lb'],
+				['ml', 'ml', 'ml'],
+				['l', 'l', 'l'],
+				['dl', 'dl', 'dl'],
+				['tsp', 'tsp', 'tsp'],
+				['tbsp', 'tbsp', 'tbsp'],
+				['cup', 'cup', 'cups'],
+				['fl_oz', 'fl oz', 'fl oz'],
+				['gal_us', 'gal', 'gal'],
+				['qt_us', 'qt', 'qt'],
+				['pt_us', 'pt', 'pt'],
+				['handful', 'handful', 'handfuls']
+			];
+			const byId = (id) => document.getElementById(id);
+			const addName = byId('add-name');
+			const dialog = byId('editor');
+			const editCategory = byId('edit-category');
+			const overrides = new Map();
+			const collapsed = new Set();
+			function normalizeKey(name) {
+				return name.trim().toLowerCase().replace(/\s+/g, ' ');
+			}
+			function classifyName(name) {
+				const key = normalizeKey(name);
+				return overrides.get(key) ?? catalog.get(key) ?? 'Other';
+			}
+			function initialItems() {
+				return samples.map((item) => ({ ...item, category: classifyName(item.name) }));
+			}
+			let items = initialItems();
+			let nextId = samples.length + 1;
+			let editingItem = null;
+			function element(tag, className, text) {
+				const node = document.createElement(tag);
+				node.className = className;
+				if (text !== undefined) node.textContent = text;
+				return node;
+			}
+			function announce(text) {
+				byId('status').textContent = text;
+			}
+			function focusControl(id) {
+				const target = byId(id) ?? addName;
+				const summary = target.closest('details:not([open])')?.querySelector('summary');
+				(summary ?? target).focus({ preventScroll: true });
+			}
+			function normalizeName(field) {
+				const name = field.value.trim().replace(/\s+/g, ' ');
+				field.setCustomValidity(name ? '' : 'Enter an item name.');
+				if (!name) field.reportValidity();
+				return name;
+			}
+			function parseEntry(name, quantity, unit) {
+				const entry = { name, quantity, unit };
+				if (quantity !== null || unit) return entry;
+				const match = name.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+				if (!match || Number(match[1]) <= 0) return entry;
+				entry.quantity = Number(match[1]);
+				entry.name = match[2].trim();
+				const parts = entry.name.match(/^(\S+)\s+(.+)$/);
+				if (parts) {
+					const token = parts[1].toLowerCase();
+					const recognized = units.find((aliases) => aliases.includes(token));
+					if (recognized) {
+						entry.unit = recognized[0];
+						entry.name = parts[2].trim();
+					}
+				}
+				return entry;
+			}
+			for (const select of [byId('add-unit'), byId('edit-unit')]) {
+				select.add(new Option('No unit', ''));
+				for (const [id, singular] of units) select.add(new Option(singular, id));
+			}
+			for (const aisle of aisles) editCategory.add(new Option(aisle, aisle));
+			for (const field of [addName, byId('edit-name')]) {
+				field.addEventListener('input', () => field.setCustomValidity(''));
+			}
+			function visiblePending() {
+				return aisles.flatMap((aisle) =>
+					items.filter((other) => !other.checked && other.category === aisle)
+				);
+			}
+			function row(item) {
+				const li = element('li', 'item');
+				const target = element('label', 'check-target');
+				const checkbox = document.createElement('input');
+				checkbox.type = 'checkbox';
+				checkbox.id = 'check-' + item.id;
+				checkbox.checked = item.checked;
+				checkbox.setAttribute('aria-label', item.name);
+				checkbox.addEventListener('change', () => {
+					item.checked = checkbox.checked;
+					if (!item.checked)
+						item.category = overrides.get(normalizeKey(item.name)) ?? item.category;
+					render();
+					focusControl(checkbox.id);
+					announce(
+						item.name + (item.checked ? ' checked off.' : ' moved to ' + item.category + '.')
+					);
+				});
+				target.append(checkbox);
+				const body = element(item.checked ? 'div' : 'button', 'item-body');
+				body.append(element('span', 'item-name', item.name));
+				if (item.quantity !== null || item.unit) {
+					const unit = units.find(([id]) => id === item.unit);
+					const label = unit?.[item.quantity === null || item.quantity === 1 ? 1 : 2];
+					body.append(element('span', 'item-quantity', [item.quantity, label].join(' ').trim()));
+				}
+				li.append(target, body);
+				if (!item.checked) {
+					body.id = 'edit-' + item.id;
+					body.type = 'button';
+					body.setAttribute('aria-label', 'Edit ' + item.name);
+					body.setAttribute('aria-haspopup', 'dialog');
+					body.append(element('span', 'edit-label', 'Edit'));
+					body.addEventListener('click', () => openEditor(item));
+				}
+				const remove = element('button', 'remove-item', 'Remove');
+				remove.type = 'button';
+				remove.setAttribute('aria-label', 'Remove ' + item.name);
+				remove.addEventListener('click', () => removeItem(item));
+				li.append(remove);
+				return li;
+			}
+			function render() {
+				const pending = items.filter((item) => !item.checked);
+				const done = items.filter((item) => item.checked);
+				const sections = [];
+				for (const aisle of aisles) {
+					const group = pending.filter((item) => item.category === aisle);
+					if (!group.length) continue;
+					const section = element('section', 'list-section');
+					const details = element('details', 'aisle-group');
+					details.open = !collapsed.has(aisle);
+					details.addEventListener('toggle', () => {
+						if (details.open) collapsed.delete(aisle);
+						else collapsed.add(aisle);
+					});
+					const summary = element('summary', 'aisle-summary');
+					const heading = document.createElement('h2');
+					heading.append(aisle, element('span', 'count', String(group.length)));
+					summary.append(heading);
+					const list = element('ul', 'items');
+					list.setAttribute('aria-label', aisle);
+					list.append(...group.map(row));
+					details.append(summary, list);
+					section.append(details);
+					sections.push(section);
+				}
+				byId('pending-aisles').replaceChildren(...sections);
+				byId('checked').replaceChildren(...done.map(row));
+				byId('checked-count').textContent = done.length;
+				byId('checked-section').hidden = done.length === 0;
+				byId('empty').hidden = pending.length !== 0;
+				byId('empty').textContent = items.length
+					? 'Everything is checked off.'
+					: 'Your grocery list is empty.';
+			}
+			function openEditor(item) {
+				editingItem = item;
+				byId('edit-name').value = item.name;
+				byId('edit-name').setCustomValidity('');
+				byId('edit-quantity').value = item.quantity ?? '';
+				byId('edit-unit').value = item.unit;
+				editCategory.value = item.category;
+				dialog.showModal();
+				dialog.querySelector('.close').focus();
+			}
+			function removeItem(item) {
+				const section = item.checked ? items.filter((other) => other.checked) : visiblePending();
+				const index = section.indexOf(item);
+				const next = section[index + 1] || section[index - 1];
+				const focusId = next ? 'check-' + next.id : 'add-name';
+				items = items.filter((other) => other.id !== item.id);
+				render();
+				focusControl(focusId);
+				announce(item.name + ' removed.');
+			}
+			byId('remove-checked').addEventListener('click', () => {
+				items = items.filter((item) => !item.checked);
+				render();
+				const firstPending = visiblePending()[0];
+				focusControl(firstPending ? 'check-' + firstPending.id : 'add-name');
+				announce('Checked items removed.');
+			});
+			function readQuantity(id) {
+				const field = byId(id);
+				return field.value === '' ? null : field.valueAsNumber;
+			}
+			byId('add-form').addEventListener('submit', (event) => {
+				event.preventDefault();
+				const rawName = normalizeName(addName);
+				if (!rawName) return;
+				const parsed = parseEntry(rawName, readQuantity('add-quantity'), byId('add-unit').value);
+				const category = classifyName(parsed.name);
+				items.push({
+					id: nextId++,
+					...parsed,
+					category,
+					checked: false
+				});
+				event.currentTarget.reset();
+				event.currentTarget.querySelector('details').open = false;
+				render();
+				addName.focus();
+				announce(parsed.name + ' added to ' + category + '.');
+			});
+			byId('edit-form').addEventListener('submit', (event) => {
+				event.preventDefault();
+				const item = editingItem;
+				const name = normalizeName(byId('edit-name'));
+				if (!name) return;
+				const oldKey = normalizeKey(item.name);
+				const newKey = normalizeKey(name);
+				const nextCategory = editCategory.value;
+				let category = item.category;
+				if (nextCategory !== item.category) {
+					category = nextCategory;
+					overrides.set(newKey, category);
+					for (const other of items) {
+						if (!other.checked && other.id !== item.id && normalizeKey(other.name) === newKey) {
+							other.category = category;
+						}
+					}
+				} else if (newKey !== oldKey) {
+					category = classifyName(name);
+				}
+				Object.assign(item, {
+					name,
+					quantity: readQuantity('edit-quantity'),
+					unit: byId('edit-unit').value,
+					category
+				});
+				render();
+				dialog.close();
+				announce(name + ' saved.');
+			});
+			dialog.querySelector('.close').addEventListener('click', () => dialog.close());
+			byId('cancel').addEventListener('click', () => dialog.close());
+			dialog.addEventListener('close', () => {
+				focusControl('edit-' + editingItem.id);
+				editingItem = null;
+			});
+			function outsideDialog(event) {
+				const box = dialog.getBoundingClientRect();
+				return (
+					event.target === dialog &&
+					(event.clientX < box.left ||
+						event.clientX > box.right ||
+						event.clientY < box.top ||
+						event.clientY > box.bottom)
+				);
+			}
+			let pressedBackdrop = false;
+			dialog.addEventListener('pointerdown', (event) => {
+				pressedBackdrop = outsideDialog(event);
+			});
+			dialog.addEventListener('click', (event) => {
+				if (pressedBackdrop && outsideDialog(event)) dialog.close();
+				pressedBackdrop = false;
+			});
+			byId('reset').addEventListener('click', () => {
+				overrides.clear();
+				collapsed.clear();
+				items = initialItems();
+				nextId = samples.length + 1;
+				byId('add-form').reset();
+				byId('add-form').querySelector('details').open = false;
+				addName.setCustomValidity('');
+				render();
+				announce('Sample list restored.');
+			});
+			render();
+		</script>
+	</body>
+</html>

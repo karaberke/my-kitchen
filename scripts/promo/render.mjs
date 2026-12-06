@@ -1,40 +1,15 @@
 #!/usr/bin/env node
 /** Edit the genuine app recording using capture.mjs's timestamped keep segments. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { loudnessReport, mixScore, probe, run } from './ffmpeg.mjs';
 import { PROMO_DURATION_SECONDS, PROMO_OUTPUT_DIR, PROMO_VIEWPORT } from './utils.mjs';
 
 const DEFAULT_FRAME_RATE = 30;
 const DEFAULT_MAX_SPEED = 1.75;
-const LOUDNESS_FILTER = 'loudnorm=I=-23:TP=-3:LRA=7';
 const MAX_DISSOLVE_SECONDS = 0.18;
-
-function run(command, args, { captureStderr = false } = {}) {
-	const result = spawnSync(command, args, {
-		encoding: 'utf8',
-		maxBuffer: 16 * 1024 * 1024,
-		windowsHide: true
-	});
-	if (result.error || result.status !== 0) {
-		throw new Error(
-			`${command} failed: ${result.error?.message ?? result.stderr?.slice(-4000) ?? result.status}`
-		);
-	}
-	return (captureStderr ? result.stderr : result.stdout).trim();
-}
-
-function loudnessReport(output) {
-	return JSON.parse(output.slice(output.lastIndexOf('{'), output.lastIndexOf('}') + 1));
-}
-
-function probe(path) {
-	return JSON.parse(
-		run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path])
-	);
-}
 
 function finite(value, label) {
 	assert(Number.isFinite(value), `${label} must be a finite number`);
@@ -401,57 +376,12 @@ async function main() {
 			timeline.musicMood ?? 'quiet'
 		])
 	);
-	const measuredAudio = loudnessReport(
-		run(
-			'ffmpeg',
-			[
-				'-hide_banner',
-				'-i',
-				musicPath,
-				'-af',
-				`${LOUDNESS_FILTER}:print_format=json`,
-				'-f',
-				'null',
-				'-'
-			],
-			{ captureStderr: true }
-		)
-	);
-	const finalLoudness = loudnessReport(
-		run(
-			'ffmpeg',
-			[
-				'-hide_banner',
-				'-y',
-				'-i',
-				cleanPath,
-				'-i',
-				musicPath,
-				'-map',
-				'0:v:0',
-				'-map',
-				'1:a:0',
-				'-c:v',
-				'copy',
-				'-c:a',
-				'aac',
-				'-af',
-				`${LOUDNESS_FILTER}:measured_I=${measuredAudio.input_i}:measured_LRA=${measuredAudio.input_lra}:measured_TP=${measuredAudio.input_tp}:measured_thresh=${measuredAudio.input_thresh}:offset=${measuredAudio.target_offset}:linear=true:print_format=json`,
-				'-b:a',
-				'160k',
-				'-ar',
-				'48000',
-				'-t',
-				String(duration),
-				'-movflags',
-				'+faststart',
-				'-map_metadata',
-				'-1',
-				finalPath
-			],
-			{ captureStderr: true }
-		)
-	);
+	const finalLoudness = mixScore({
+		video: cleanPath,
+		audio: musicPath,
+		duration,
+		output: finalPath
+	});
 	run('ffmpeg', [
 		'-hide_banner',
 		'-loglevel',

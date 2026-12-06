@@ -10,6 +10,7 @@ import {
 import {
 	assertMember,
 	assertRecipeReadable,
+	lockReadableRecipe,
 	requireHousehold,
 	requireUserApi,
 	type ActorContext
@@ -30,7 +31,7 @@ import { runOperation } from '$lib/server/operations';
 import { Dec } from '$lib/shared/decimal';
 import { parsePositiveAmount } from '$lib/shared/amount-parse';
 import { scaleAmount } from '$lib/shared/scaling';
-import { convertAmount, isUnitId, unitsCompatible, type Convention } from '$lib/shared/units';
+import { convertAmount, isUnitId, type Convention } from '$lib/shared/units';
 import { match as isUuid } from '../../params/uuid';
 import { NOTE_MAX_CHARS } from '$lib/shared/text';
 
@@ -289,7 +290,13 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 	return runOperation(
 		{ operationId: input.operationId, userId: ctx.userId, kind: 'cook', payload },
 		async (tx) => {
-			await assertMember(tx, ctx.householdId, ctx.userId);
+			await lockHousehold(
+				tx,
+				ctx.householdId,
+				{ pantry: true, grocery: !!input.batchId },
+				ctx.userId
+			);
+			await lockReadableRecipe(tx, input.recipeId, ctx.userId);
 			const recipe = await assertRecipeReadable(tx, input.recipeId, ctx.userId);
 			if (recipe.revision !== input.expectedRecipeRevision) {
 				throw new ReviewConflict(
@@ -311,7 +318,6 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 				.where(eq(recipeIngredients.recipeId, recipe.id));
 			const rowByPos = new Map(rows.map((r) => [r.position, r]));
 
-			await lockHousehold(tx, ctx.householdId, { pantry: true, grocery: !!input.batchId });
 			const lotIds = input.items.flatMap((i) => i.allocations.map((a) => a.lotId));
 			const lots = await lockLots(tx, ctx.householdId, lotIds);
 			const recipeIngredientIds = new Set(rows.map((row) => row.ingredientId));
@@ -321,7 +327,7 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 				input.items
 					.map((item) => item.ingredientId)
 					.filter((id): id is string => !!id && !recipeIngredientIds.has(id)),
-				ctx.householdId
+				{ householdId: ctx.householdId }
 			);
 			const stale: { lotId: string; currentRevision: number; quantity: string; unit: string }[] =
 				[];
@@ -488,7 +494,7 @@ export async function pantryLotsFor(
 	const householdId = requireHousehold(event).household.id;
 	await assertMember(db, householdId, user.id);
 	if (!isUuid(arg.ingredient)) throw new AppError(400, 'ingredient required');
-	await assertIngredientsVisible(db, user.id, [arg.ingredient], householdId);
+	await assertIngredientsVisible(db, user.id, [arg.ingredient], { householdId });
 	return lotsForIngredient(
 		db,
 		householdId,
@@ -535,13 +541,11 @@ async function lotsForIngredient(
 			location: l.location,
 			expiresOn: l.expiresOn,
 			revision: l.revision,
-			inRequestedUnit:
-				unit && isUnitId(unit)
-					? ((unitsCompatible(l.unit, unit)
-							? convertAmount(l.quantity, l.unit, unit, convention)
-							: convertAmount(l.quantity, l.unit, unit, convention, { gramsPerMl: density })
-						)?.toString() ?? null)
-					: null,
+			inRequestedUnit: unit
+				? (convertAmount(l.quantity, l.unit, unit, convention, {
+						gramsPerMl: density
+					})?.toString() ?? null)
+				: null,
 			take: takes.get(l.id) ?? null
 		}))
 	};

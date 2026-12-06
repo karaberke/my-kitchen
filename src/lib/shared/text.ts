@@ -1,6 +1,10 @@
 /** The longest storage location a pantry lot keeps ("Fridge", "Top shelf"). */
 export const LOCATION_MAX_CHARS = 60;
-/** The longest note a pantry lot, grocery line, cooked item or stock movement keeps. */
+/** The longest ingredient name a user may type. */
+export const INGREDIENT_NAME_MAX = 80;
+/** The longest name a grocery item keeps. */
+export const GROCERY_LINE_NAME_MAX = 120;
+/** The longest note a pantry lot, cooked item or stock movement keeps. */
 export const NOTE_MAX_CHARS = 300;
 /** The longest household name. */
 export const HOUSEHOLD_NAME_MAX_CHARS = 60;

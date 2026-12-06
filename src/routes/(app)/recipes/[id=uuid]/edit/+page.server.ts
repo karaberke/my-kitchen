@@ -1,11 +1,11 @@
 import type { Actions, PageServerLoadEvent } from './$types';
 import { actionError, guard } from '$lib/server/http';
 import { db } from '$lib/server/db';
-import { requireUser } from '$lib/server/access';
+import { assertRecipeReadable, requireUser } from '$lib/server/access';
 import { getRecipeDetail, recipeToFormInput } from '$lib/server/recipes';
 import { handleRecipeSubmit } from '$lib/server/recipe-form';
 import { getIngredientMeta } from '$lib/server/ingredients';
-import { error, fail } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import { parseRecipeForm } from '$lib/shared/recipe-input';
 import { AppError } from '$lib/server/errors';
 import { claimLlmCall, llmEnabled } from '$lib/server/llm/client';
@@ -14,8 +14,6 @@ import { fixRecipe } from '$lib/server/llm/recipe';
 export const load = guard(async (event: PageServerLoadEvent) => {
 	const user = requireUser(event);
 	const recipe = await getRecipeDetail(db, user.id, event.params.id, null);
-	if (!recipe.isOwner)
-		throw error(403, 'Only the recipe owner can edit it. Duplicate it to make your own copy.');
 	const meta = await getIngredientMeta(
 		db,
 		recipe.ingredients.map((i) => i.ingredientId).filter((x): x is string => !!x)
@@ -45,13 +43,11 @@ export const actions: Actions = {
 	 */
 	aiFix: async (event) => {
 		const user = requireUser(event);
-		let recipe;
 		try {
-			recipe = await getRecipeDetail(db, user.id, event.params.id, null);
+			await assertRecipeReadable(db, event.params.id, user.id);
 		} catch (err) {
 			return actionError(err);
 		}
-		if (!recipe.isOwner) return fail(403, { message: 'Only the recipe owner can edit it.' });
 		const input = parseRecipeForm(await event.request.formData());
 		try {
 			claimLlmCall(user.id);

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '$lib/server/db';
+import { ingredients } from '$lib/server/db/schema';
 import { catalogIngredientId, createUser, resetDb } from './helpers';
 import { matchIngredientNames } from '$lib/server/ingredient-match';
 import { createCustomIngredient } from '$lib/server/ingredients';
@@ -54,10 +55,11 @@ describe('matchIngredientNames', () => {
 	it('prefers the catalog when the user owns the same name', async () => {
 		const user = await createUser('Alice');
 		const sugar = await catalogIngredientId('sugar');
-		const mine = await createCustomIngredient(db, user.id, 'Sugar');
+		await db
+			.insert(ingredients)
+			.values({ ownerUserId: user.id, name: 'Sugar', nameNormalized: 'sugar' });
 		const out = await matchIngredientNames(db, user.id, ['sugar']);
 		expect(out.get('sugar')?.ingredientId).toBe(sugar);
-		expect(mine.id).toBeDefined();
 	});
 
 	it('matches an ingredient of the user that the catalog does not hold', async () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { invalidate } from '$app/navigation';
+	import { onSuccess } from '$lib/client/enhance';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import Sheet from '$lib/components/Sheet.svelte';
 	import ConfirmSheet from '$lib/components/ConfirmSheet.svelte';
@@ -18,7 +18,6 @@
 	import { prepareStepIngredients } from '$lib/shared/step-amounts';
 
 	let { data, form } = $props();
-	const f = $derived(form);
 	const r = $derived(data.recipe);
 
 	let servings = $derived(Dec.from(data.recipe.baseServings ?? '1'));
@@ -111,7 +110,6 @@
 
 	let checked = $state<Record<string, boolean>>({});
 	let shareOpen = $state(false);
-	let planOpen = $state(false);
 	let deleteOpen = $state(false);
 	let categoriesOpen = $state(false);
 	let newCategoryName = $state('');
@@ -120,9 +118,11 @@
 			.map((id) => data.categories.find((c) => c.id === id)?.name)
 			.filter((n): n is string => !!n)
 	);
+	function notifyIfShared(result?: Record<string, unknown>) {
+		if (result?.sharedNow)
+			pushToast(`Shared with ${data.household?.name ?? 'the household'}`, { kind: 'success' });
+	}
 	const canShare = $derived(data.sharedWithActive || r.isOwner);
-	// svelte-ignore state_referenced_locally
-	let planServings = $state(data.recipe.baseServings ?? '4');
 	let fav = $derived(data.recipe.isFavorite);
 	const metaPills = $derived(
 		[
@@ -133,43 +133,23 @@
 				: r.yieldNote
 		].filter((t): t is string => !!t)
 	);
-	const optionalIngredients = $derived(r.ingredients.filter((i) => i.optional));
 	const cookHref = $derived(
 		`/recipes/${r.id}/cook?servings=${encodeURIComponent(servings.toString())}`
 	);
 </script>
-
-{#snippet recipeError()}
-	{#if f?.message}
-		<Alert class="mb-4" kind="error">{f.message}</Alert>
-	{/if}
-{/snippet}
 
 <PageHeader
 	title={r.title}
 	subtitle={r.isOwner ? ownerShareLabel(r.shares) : `Shared by ${r.ownerName}`}
 	back="/recipes"
 >
-	{#if r.isOwner}<a href="/recipes/{r.id}/edit" class="btn-secondary btn-sm">Edit</a>{/if}
+	<a href="/recipes/{r.id}/edit" class="btn-secondary btn-sm">Edit</a>
 </PageHeader>
 
-{#if !planOpen}
-	{@render recipeError()}
-{/if}
-{#if f?.ok && f?.listId}
-	<div class="no-print mb-4">
-		<Alert kind="success"
-			>{f.duplicate
-				? 'That plan was already on the list — nothing was duplicated.'
-				: `Planned ${fmtNum(f.servings)} servings.`}
-			<a class="font-bold underline" href="/grocery/{f.listId}">Open the grocery list</a></Alert
-		>
-	</div>
-{/if}
+{#if form?.message}<Alert class="mb-4" kind="error">{form.message}</Alert>{/if}
 {#if r.status === 'draft'}
 	<Alert class="mb-4" kind="warn"
-		>This is a draft. Add servings, ingredients and steps to use it for grocery planning and
-		cooking.</Alert
+		>This is a draft. Add servings, ingredients and steps to use it for cooking.</Alert
 	>
 {:else if r.status === 'archived'}
 	<Alert class="mb-4" kind="info"
@@ -338,11 +318,6 @@
 		{/each}
 
 		<div class="no-print mt-3 mb-5 flex gap-2.5">
-			<button
-				class="btn-secondary flex-1 rounded-[16px]"
-				disabled={!r.cookable || !data.household}
-				onclick={() => (planOpen = true)}>Add to grocery list</button
-			>
 			<a
 				href={cookHref}
 				class="btn-primary flex-1 rounded-[16px] {!r.cookable || !data.household
@@ -433,7 +408,7 @@
 <Sheet
 	bind:open={shareOpen}
 	title="Share this recipe"
-	description="Members of a household can view it. Only you can edit it. Unsharing removes their access immediately."
+	description="Members of each household you share with can view and edit this recipe."
 >
 	<ul class="card overflow-hidden">
 		{#each r.shares as s (s.householdId)}
@@ -442,11 +417,7 @@
 				<form
 					method="post"
 					action="?/share"
-					use:enhance={() =>
-						async ({ result, update }) => {
-							await update({ reset: false });
-							if (result.type === 'failure') await invalidate('app:recipe');
-						}}
+					use:enhance={onSuccess(undefined, { invalidateOnFailure: 'app:recipe' })}
 				>
 					<input type="hidden" name="householdId" value={s.householdId} />
 					<input type="hidden" name="shared" value={s.shared ? '0' : '1'} />
@@ -457,74 +428,6 @@
 			</li>
 		{/each}
 	</ul>
-</Sheet>
-
-<Sheet
-	bind:open={planOpen}
-	title="Add to grocery list"
-	description={data.currentList && data.currentList.status === 'draft'
-		? `Adds a batch to “${data.currentList.name}”. Matching ingredients are combined and pantry stock is subtracted once when the list is recalculated.`
-		: 'Creates a new draft list for this household.'}
->
-	{#if planOpen}
-		{@render recipeError()}
-	{/if}
-	<form
-		method="post"
-		action="?/addToList"
-		class="flex flex-col gap-4"
-		use:enhance={() =>
-			async ({ result, update }) => {
-				await update({ reset: false });
-				if (result.type === 'success') {
-					planOpen = false;
-					pushToast('Recipe planned. Review the grocery draft before shopping.', {
-						kind: 'success',
-						action: {
-							label: 'Open list',
-							href: `/grocery/${(result.data as { listId?: string })?.listId ?? ''}`
-						}
-					});
-				}
-			}}
-	>
-		<input type="hidden" name="clientKey" value={data.clientKey} />
-		{#if data.currentList?.status === 'draft'}<input
-				type="hidden"
-				name="listId"
-				value={data.currentList.id}
-			/>{/if}
-		<div>
-			<label class="label" for="plan-servings">Servings to plan</label>
-			<input
-				class="field"
-				id="plan-servings"
-				name="servings"
-				inputmode="decimal"
-				bind:value={planServings}
-				required
-			/>
-		</div>
-		{#if optionalIngredients.length}
-			<fieldset>
-				<legend class="label">Optional ingredients to include</legend>
-				<div class="flex flex-col gap-2">
-					{#each optionalIngredients as ing (ing.id)}
-						<label class="flex min-h-10 items-center gap-2.5 text-[13.5px]"
-							><input
-								type="checkbox"
-								name="includeOptional"
-								value={ing.position}
-								class="h-5 w-5 accent-leaf"
-							/>
-							{ing.name}</label
-						>
-					{/each}
-				</div>
-			</fieldset>
-		{/if}
-		<button class="btn-primary w-full">Add to list</button>
-	</form>
 </Sheet>
 
 <Sheet
@@ -542,17 +445,7 @@
 				<form
 					method="post"
 					action="?/category"
-					use:enhance={() =>
-						async ({ result, update }) => {
-							await update({ reset: false });
-							if (result.type === 'success') {
-								const d = result.data as { sharedNow?: boolean } | undefined;
-								if (d?.sharedNow)
-									pushToast(`Shared with ${data.household?.name ?? 'the household'}`, {
-										kind: 'success'
-									});
-							}
-						}}
+					use:enhance={onSuccess(undefined, { then: notifyIfShared })}
 				>
 					<input type="hidden" name="categoryId" value={c.id} />
 					<input type="hidden" name="on" value={data.categoryIds.includes(c.id) ? '0' : '1'} />
@@ -576,18 +469,13 @@
 		method="post"
 		action="?/createCategory"
 		class="mt-3 flex items-center gap-2"
-		use:enhance={() =>
-			async ({ result, update }) => {
-				await update();
-				if (result.type === 'success') {
-					newCategoryName = '';
-					const d = result.data as { sharedNow?: boolean } | undefined;
-					if (d?.sharedNow)
-						pushToast(`Shared with ${data.household?.name ?? 'the household'}`, {
-							kind: 'success'
-						});
-				}
-			}}
+		use:enhance={onSuccess(undefined, {
+			reset: true,
+			then: (result) => {
+				newCategoryName = '';
+				notifyIfShared(result);
+			}
+		})}
 	>
 		<label class="sr-only" for="new-cat-name">New category name</label>
 		<input

@@ -77,10 +77,6 @@
 	let steps = $state<StepRow[]>(
 		seed.steps.length ? seed.steps.map((s) => ({ key: ++seq, ...s })) : [blankStep()]
 	);
-	/**
-	 * Problems found in the browser before submitting. Merged over whatever the
-	 * server last said, so the markup below reads `errors` either way.
-	 */
 	let clientErrors = $state<FieldErrors>({});
 	let clientMessage = $state('');
 	const errors = $derived<FieldErrors>({ ...serverErrors, ...clientErrors });
@@ -109,14 +105,11 @@
 			imageUrl
 		});
 	const initialSnapshot = snapshot();
-	/** The full comparison. Costly, so it runs on commit and on leaving, not per keystroke. */
+	// Compare snapshots on commit or navigation to keep typing responsive.
 	const differs = () => proposed || snapshot() !== initialSnapshot;
-	/** What the status line shows; a keystroke only raises it, a commit settles it. */
 	let edited = $state(false);
 	const dirty = $derived(proposed || edited);
-	/** Per keystroke: something may differ now. */
 	const onInput = () => (edited = true);
-	/** On commit (a field is left, a row is added or moved): compare for real. */
 	const settle = () => (edited = differs());
 
 	beforeNavigate((nav) => {
@@ -184,9 +177,6 @@
 				await update({ reset: false });
 			};
 		}
-		// The very rules the server applies, run here first: a missing title or
-		// servings needs no round trip. The server still validates on arrival, so
-		// the two cannot drift — this is the same function, not a copy of it.
 		const validation = validateRecipe(parseRecipeForm(formData));
 		if (!validation.ok) {
 			clientErrors = validation.errors;
@@ -197,15 +187,11 @@
 		clientErrors = {};
 		clientMessage = '';
 		submitting = true;
-		// Shrink the photo here rather than shipping a 4 MB original for the server to
-		// throw away. resizeForUpload returns the original on any failure, and the
-		// server re-decodes and re-validates whatever arrives regardless.
 		const picked = formData.get('image');
 		if (picked instanceof File && picked.size > 0)
 			formData.set('image', await resizeForUpload(picked));
 		return async ({ result, update }) => {
-			submitting = false;
-			if (result.type === 'redirect') submitting = true;
+			submitting = result.type === 'redirect';
 			await update({ reset: false });
 		};
 	}}

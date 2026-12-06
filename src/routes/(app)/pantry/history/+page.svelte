@@ -9,7 +9,6 @@
 	import { fmtDateTime, fmtQty } from '$lib/client/format';
 
 	let { data, form } = $props();
-	const f = $derived(form);
 	let opId: string = $derived(data.operationId);
 	const dot: Record<string, string> = {
 		purchase: 'bg-leaf',
@@ -34,9 +33,9 @@
 	subtitle="{data.household?.name} · all members · newest first"
 	back="/pantry"
 />
-{#if f?.message}
+{#if form?.message}
 	<Alert class="mb-3" kind="error"
-		>{f.message}{#if f.review?.reason === 'consumed'}
+		>{form.message}{#if form.review?.reason === 'consumed'}
 			<a href="/pantry" class="font-bold underline">Record a correction in the pantry</a
 			>{/if}</Alert
 	>

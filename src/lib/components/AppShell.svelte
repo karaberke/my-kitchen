@@ -77,7 +77,7 @@
 		</div>
 	</aside>
 
-	<div class="flex min-w-0 flex-1 flex-col">
+	<div class="app-content flex min-w-0 flex-1 flex-col">
 		<!-- Mobile header -->
 		<header class="no-print flex items-center justify-between gap-3 px-4 pt-3 pb-1 md:hidden">
 			<a href="/recipes" class="font-display text-[17px]">My Kitchen</a>
@@ -113,3 +113,28 @@
 		</nav>
 	</div>
 </div>
+
+<style>
+	@media (width < 48rem) {
+		.app-content:has(> main > :global([data-mobile-layout='inset'])) {
+			--gutter: 20px;
+			@media (max-width: 32rem) {
+				--gutter: 14px;
+			}
+			& > header {
+				min-height: calc(54px + env(safe-area-inset-top));
+				padding-block: env(safe-area-inset-top) 0;
+				border-bottom: 1px solid var(--color-sand);
+			}
+			& > header > a {
+				color: var(--color-leaf-dark);
+				font-size: 1.18rem;
+				font-weight: 700;
+			}
+			& > :is(header, main) {
+				padding-inline: max(var(--gutter), env(safe-area-inset-left))
+					max(var(--gutter), env(safe-area-inset-right));
+			}
+		}
+	}
+</style>

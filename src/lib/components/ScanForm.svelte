@@ -100,7 +100,7 @@
 			const listed = scan.suggestion.candidates.some((c) => c.id === pick?.id);
 			askedPick = { id: pick && listed ? pick.id : null };
 		} catch (err) {
-			askError = remoteErrorMessage(err, 'Could not reach the server. Check your connection.');
+			askError = remoteErrorMessage(err);
 		} finally {
 			asking = false;
 		}

@@ -18,16 +18,11 @@ export class AppError extends Error {
  * `ActionData` without a cast.
  */
 export interface ReviewDetail {
-	reason?: 'list_revision' | 'pantry_changed' | 'recipe_changed' | 'consumed';
-	/** the list revision to retry with */
-	revision?: number;
+	reason?: 'consumed';
 	/** the recipe revision now stored */
 	currentRevision?: number;
-	changedRecipes?: string[];
 	/** a pantry lot as it is now */
 	lot?: { id: string; quantity: string; unit: string; revision: number };
-	/** a grocery line as it is now */
-	line?: { id: string; revision: number; targetAmount: string | null; purchasedAmount: string };
 	/** cooking: lots that changed since the preview */
 	stale?: { lotId: string; currentRevision: number; quantity: string; unit: string }[];
 	/** cooking: lots that no longer hold what the cook asked for */

@@ -16,8 +16,7 @@ const script = async (args: string[]) =>
 		env: { ...process.env, DATABASE_URL: assertTestDatabaseUrl(process.env.DATABASE_URL) }
 	});
 
-const rows = async (q: string) =>
-	(await db.execute(sql.raw(q))) as unknown as Record<string, unknown>[];
+const rows = (q: string) => db.execute(sql.raw(q));
 
 describe('scripts/delete-user.mjs', () => {
 	beforeEach(resetDb);

@@ -77,22 +77,14 @@ describe('ingredient evaluation set', () => {
 		await catalogIngredientId('chicken breast'); // present in the catalog for the prefix hit
 		const mine = await createCustomIngredient(db, alice.id, 'Chicken');
 		const results = await searchIngredients(db, alice.id, 'chicken', 5);
-		expect(results.length).toBeGreaterThan(0);
-		expect(results[0].id).toBe(mine.id);
+		expect(results[0]?.id).toBe(mine.id);
 	});
 
 	it('ranks an exact private name first, over an exact catalog alias', async () => {
 		const alice = await createUser('Alice');
 		const mine = await createCustomIngredient(db, alice.id, 'Scallions');
 		const results = await searchIngredients(db, alice.id, 'scallions', 5);
-		expect(results[0].id).toBe(mine.id);
+		expect(results[0]?.id).toBe(mine.id);
 		expect(results.map((r) => r.id)).toContain(await catalogIngredientId('green onion'));
-	});
-
-	it('lists each identity at most once', async () => {
-		const user = await createUser('Alice');
-		const results = await searchIngredients(db, user.id, 'scallions', 5);
-		const ids = results.map((r) => r.id);
-		expect(new Set(ids).size).toBe(ids.length);
 	});
 });

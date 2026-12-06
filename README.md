@@ -1,6 +1,6 @@
 # My Kitchen
 
-Self-hosted recipes, grocery lists and pantry tracking for your household.
+Self-hosted recipes, a shared grocery checklist and pantry tracking for your household.
 Plan meals from your recipes, see what is missing from the pantry, shop, cook, and keep stock in sync across everyone's phones.
 
 ## Self-host
@@ -43,7 +43,7 @@ To update later: `git pull && docker compose up -d --build`.
 - At home from other devices: set `APP_BIND=0.0.0.0` and `ORIGIN=http://<LAN IP>:<APP_PORT>` in `.env` (find the IP with `hostname -I` on Linux or `ipconfig getifaddr en0` on macOS), then `docker compose up -d`.
 - Away from home: use a Cloudflare Tunnel, see below.
 
-Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Under _Household_ create an invitation link for everyone who shares your pantry; members share the pantry and grocery lists while recipes stay personal unless shared. Anyone with a valid invitation link can create an account even when sign-ups are closed, so set `REGISTRATION_OPEN=false` for a private install. Each person can change their own name and password under _Settings_. To let people sign in with Google, Microsoft or Apple instead of a password, see [docs/social-sign-in.md](docs/social-sign-in.md) — it is optional and off until you set the provider's `.env` variables.
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Under _Household_ create an invitation link for everyone who shares your pantry; members share one grocery list and pantry, and can edit recipes shared with their household. Anyone with a valid invitation link can create an account even when sign-ups are closed, so set `REGISTRATION_OPEN=false` for a private install. Each person can change their own name and password under _Settings_. To let people sign in with Google, Microsoft or Apple instead of a password, see [docs/social-sign-in.md](docs/social-sign-in.md) — it is optional and off until you set the provider's `.env` variables.
 
 ### Reach it from anywhere with Cloudflare
 
@@ -128,8 +128,8 @@ Everything above is optional. With no `USDA_API_KEY` that source is skipped; wit
 
 ## What you get
 
-- **Recipes** – manual entry with drafts, ingredient groups, fractions, tags, photos, scaling, sharing with your household, favorites, print and JSON export.
-- **Grocery lists** – plan recipe batches, see the combined demand minus what the pantry already has, then shop; purchases go straight into the pantry.
+- **Recipes** – manual entry with drafts, ingredient groups, fractions, tags, photos, scaling, collaborative editing within your household, favorites, print and JSON export.
+- **Grocery list** – add items to one household checklist. Checking an item records the purchase in the pantry. Uncheck it to undo the purchase while the stock is still available.
 - **Pantry** – stock with locations and use-by dates, corrections, waste, full history with undo.
 - **Barcode scanning** – scan packaged groceries with the phone's rear camera, named by USDA FoodData Central, then Open Food Facts, then whatever your household has confirmed before. Confirm the product and the package size, and it goes into the pantry. Needs an https address ([setup](#set-up-barcode-scanning)); typing the number always works instead.
 - **Households** – invite links, owner/member roles, several households per account, changes visible on other devices within seconds.
@@ -162,5 +162,5 @@ Create the test database once: `docker compose -f compose.dev.yaml -p my-kitchen
 - [Social sign-in](docs/social-sign-in.md) – add Google, Microsoft or Apple sign-in alongside passwords
 - [Barcode scanning](docs/design-decisions.md#barcode-scanning) – why the camera needs https, which product databases are used and how they are configured, and what is cached
 - Deleting a person and their data: `pnpm delete-user <email> --dry-run`, see [Deployment](docs/deployment.md#deleting-a-person-and-their-data)
-- [Design decisions](docs/design-decisions.md) – ownership, grocery snapshots, transaction invariants, cache policy, deferred features
+- [Design decisions](docs/design-decisions.md) – ownership, the household checklist, transaction invariants, cache policy, deferred features
 - [Measurements](docs/measurements.md) – dataset, query counts, payload sizes, latencies, verification runs

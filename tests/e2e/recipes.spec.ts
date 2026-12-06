@@ -96,11 +96,15 @@ test.describe('recipes', () => {
 		// saved it, so joining that household is enough for Bob to read it.
 		await b.goto(`/recipes/${id}`);
 		await expect(b.getByRole('heading', { name: 'Alice private dal' })).toBeVisible();
-		await expect(b.getByRole('link', { name: 'Edit' })).toHaveCount(0);
-		expect((await b.request.get(`/recipes/${id}/edit`)).status()).toBe(403);
+		await b.getByRole('link', { name: 'Edit' }).click();
+		await b.getByLabel('Title').fill('Our household dal');
+		await b.getByRole('button', { name: 'Save changes' }).click();
+		await expect(b.getByRole('heading', { name: 'Our household dal' })).toBeVisible();
+		await expect(b.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0);
 
 		// unshare, then share again: the owner keeps control of the share
 		await a.goto(`/recipes/${id}`);
+		await expect(a.getByRole('heading', { name: 'Our household dal' })).toBeVisible();
 		await a.getByRole('button', { name: 'Share…' }).click();
 		await a.getByRole('button', { name: 'Unshare' }).click();
 		await expect(a.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
@@ -109,7 +113,7 @@ test.describe('recipes', () => {
 		await a.getByRole('button', { name: 'Share', exact: true }).click();
 		await expect(a.getByRole('button', { name: 'Unshare' })).toBeVisible();
 		await b.goto(`/recipes/${id}`);
-		await expect(b.getByRole('heading', { name: 'Alice private dal' })).toBeVisible();
+		await expect(b.getByRole('heading', { name: 'Our household dal' })).toBeVisible();
 
 		// remove Bob from the household: access ends immediately
 		await a.goto('/household');

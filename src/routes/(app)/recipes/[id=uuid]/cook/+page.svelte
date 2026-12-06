@@ -24,7 +24,6 @@
 	import { prepareStepIngredients } from '$lib/shared/step-amounts';
 
 	let { data, form } = $props();
-	const f = $derived(form);
 	const r = $derived(data.recipe);
 	const preview = $derived(data.preview);
 
@@ -70,10 +69,10 @@
 </script>
 
 {#snippet cookingError()}
-	{#if f?.message}
+	{#if form?.message}
 		<Alert class="mb-4" kind="error"
-			>{f.message}{#if f.review?.insufficient?.length}
-				— {#each f.review.insufficient as s (s.lotId)}<span
+			>{form.message}{#if form.review?.insufficient?.length}
+				— {#each form.review.insufficient as s (s.lotId)}<span
 						>{fmtQty(s.available, s.unit)} available where {fmtQty(s.requested, s.unit)} was requested.
 					</span>{/each}{/if}
 			<button
@@ -116,14 +115,14 @@
 		first.</Alert
 	>
 {:else}
-	{#if f?.ok}
+	{#if form?.ok}
 		<Alert class="mb-4" kind="success">
-			Pantry updated: {f.deductions}
-			{f.deductions === 1 ? 'deduction' : 'deductions'}.
-			{#if f.plannedServingsFulfilled && Dec.from(f.plannedServingsFulfilled).isPositive()}
-				{fmtNum(f.plannedServingsFulfilled)} planned servings fulfilled.{/if}
-			{#if f.unplannedServings && Dec.from(f.unplannedServings).isPositive()}
-				{fmtNum(f.unplannedServings)} servings recorded as unplanned.{/if}
+			Pantry updated: {form.deductions}
+			{form.deductions === 1 ? 'deduction' : 'deductions'}.
+			{#if form.plannedServingsFulfilled && Dec.from(form.plannedServingsFulfilled).isPositive()}
+				{fmtNum(form.plannedServingsFulfilled)} planned servings fulfilled.{/if}
+			{#if form.unplannedServings && Dec.from(form.unplannedServings).isPositive()}
+				{fmtNum(form.unplannedServings)} servings recorded as unplanned.{/if}
 			<!-- A failed undo changes nothing on the page, so reload the preview. -->
 			<form
 				method="post"
@@ -134,16 +133,16 @@
 				})}
 			>
 				<input type="hidden" name="operationId" value={data.undoOperationId} />
-				<input type="hidden" name="eventId" value={f.eventId} />
+				<input type="hidden" name="eventId" value={form.eventId} />
 				<button class="btn-secondary btn-sm">Undo this cooking</button>
 				<a href="/pantry/history" class="btn-ghost btn-sm">View history</a>
 			</form>
 		</Alert>
-	{:else if f?.undone}
+	{:else if form?.undone}
 		<Alert class="mb-4" kind="info"
 			>The cooking event was undone; its pantry deductions were reversed.</Alert
 		>
-	{:else if f?.message && !finishOpen}
+	{:else if form?.message && !finishOpen}
 		{@render cookingError()}
 	{/if}
 
@@ -286,7 +285,7 @@
 							type="button"
 							class="btn-primary h-12 rounded-full px-[18px]"
 							onclick={() => (finishOpen = true)}
-							disabled={!!f?.ok}>Finish</button
+							disabled={!!form?.ok}>Finish</button
 						>
 					{/if}
 				</div>
@@ -321,7 +320,7 @@
 				<button
 					class="btn-primary h-12 w-full rounded-[16px] text-[14px]"
 					onclick={() => (finishOpen = true)}
-					disabled={!!f?.ok}>Finish &amp; update pantry</button
+					disabled={!!form?.ok}>Finish &amp; update pantry</button
 				>
 			</section>
 		{/if}
@@ -352,7 +351,6 @@
 				step={chatStep}
 				servings={String(servings)}
 				storageKey="recipe-chat:{r.id}"
-				voice
 			/>
 		</Sheet>
 	{/if}

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /** Approved generated food scenes plus the exact real app; disclose the actual source type. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { mixScore, probe, run } from './ffmpeg.mjs';
 import { PROMO_OUTPUT_DIR, PROMO_VIEWPORT } from './utils.mjs';
 
 const AI_ROOT = resolve(PROMO_OUTPUT_DIR, 'ai-version');
@@ -19,23 +19,6 @@ const METHOD = 'ai_stills_with_editorial_camera_motion_and_real_app';
 const DISCLOSURE = 'Animated-still review draft with real app footage; no generated video motion.';
 const MOTION_METHOD = 'ai_generated_motion_clips_with_real_app';
 const MOTION_DISCLOSURE = 'AI-generated cinematic food clips intercut with the real app recording.';
-
-function run(program, args, stderr = false) {
-	const result = spawnSync(program, args, {
-		encoding: 'utf8',
-		maxBuffer: 16 * 1024 * 1024,
-		windowsHide: true
-	});
-	assert(
-		!result.error && result.status === 0,
-		`${program} failed: ${result.error?.message ?? result.stderr?.slice(-3000)}`
-	);
-	return (stderr ? result.stderr : result.stdout).trim();
-}
-
-function jsonReport(output) {
-	return JSON.parse(output.slice(output.lastIndexOf('{'), output.lastIndexOf('}') + 1));
-}
 
 function serialize(value) {
 	return (
@@ -324,9 +307,7 @@ async function main() {
 			'Generated motion needs provenance'
 		);
 		for (const [name, path] of Object.entries(assets)) {
-			const info = JSON.parse(
-				run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path])
-			);
+			const info = probe(path);
 			const video = info.streams.find((stream) => stream.codec_type === 'video');
 			assert(
 				video?.width >= 720 && video.height >= 1280 && video.height > video.width,
@@ -367,9 +348,7 @@ async function main() {
 		await readFile(resolve(AI_ROOT, 'image-generation.json'), 'utf8')
 	);
 	const rawPath = master.rawPath;
-	const sourceInfo = JSON.parse(
-		run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', rawPath])
-	);
+	const sourceInfo = probe(rawPath);
 	const sourceVideo = sourceInfo.streams.find((stream) => stream.codec_type === 'video');
 	assert.equal(sourceVideo.width, WIDTH);
 	assert.equal(sourceVideo.height, HEIGHT);
@@ -441,49 +420,7 @@ async function main() {
 			'quiet'
 		])
 	);
-	const normalization = 'loudnorm=I=-23:TP=-3:LRA=7';
-	const measured = jsonReport(
-		run(
-			'ffmpeg',
-			['-hide_banner', '-i', score, '-af', `${normalization}:print_format=json`, '-f', 'null', '-'],
-			true
-		)
-	);
-	const mix = jsonReport(
-		run(
-			'ffmpeg',
-			[
-				'-hide_banner',
-				'-y',
-				'-i',
-				clean,
-				'-i',
-				score,
-				'-map',
-				'0:v:0',
-				'-map',
-				'1:a:0',
-				'-c:v',
-				'copy',
-				'-c:a',
-				'aac',
-				'-b:a',
-				'160k',
-				'-ar',
-				'48000',
-				'-af',
-				`${normalization}:measured_I=${measured.input_i}:measured_LRA=${measured.input_lra}:measured_TP=${measured.input_tp}:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true:print_format=json`,
-				'-t',
-				String(plan.duration),
-				'-movflags',
-				'+faststart',
-				'-map_metadata',
-				'-1',
-				scored
-			],
-			true
-		)
-	);
+	const mix = mixScore({ video: clean, audio: score, duration: plan.duration, output: scored });
 	const stillFrames = [];
 	for (const shot of plan.shots) {
 		const at = shot.outputStart + Math.min(1, shot.duration / 2);
@@ -534,9 +471,7 @@ async function main() {
 		'2',
 		contact
 	]);
-	const finalInfo = JSON.parse(
-		run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', scored])
-	);
+	const finalInfo = probe(scored);
 	const video = finalInfo.streams.find((stream) => stream.codec_type === 'video');
 	assert.equal(video.width, WIDTH);
 	assert.equal(video.height, HEIGHT);

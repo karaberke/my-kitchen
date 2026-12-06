@@ -20,8 +20,11 @@ param(
     [ValidateRange(512, 1048576)]
     [int] $ContextSize = 8192,
 
+    [ValidateRange(1, 2147483647)]
+    [int] $IdleSeconds = 3600,
+
     [ValidatePattern('^[A-Za-z0-9_,.\-]+$')]
-    [string] $Device = 'Vulkan1',
+    [string] $Device = 'auto',
 
     [ValidateRange(0, 600)]
     [int] $AddressWaitSeconds = 120
@@ -114,14 +117,23 @@ try {
         '--port', $Port.ToString(),
         '--alias', $ModelAlias,
         '--ctx-size', $ContextSize.ToString(),
+        '--sleep-idle-seconds', $IdleSeconds.ToString(),
+        '--reasoning', 'off',
+        '--reasoning-budget', '0',
         '--parallel', '1',
-        '--device', $Device,
         '--n-gpu-layers', $gpuLayers,
         '--offline',
         '--no-webui',
         '--no-slots',
         '--log-disable'
     )
+    if ($Device -eq 'auto') {
+        # Let llama.cpp choose the GPU even when device overrides were inherited.
+        Remove-Item Env:LLAMA_ARG_DEVICE, Env:GGML_VK_VISIBLE_DEVICES, Env:LLAMA_ARG_SPLIT_MODE -ErrorAction SilentlyContinue
+    }
+    else {
+        $serverArguments += @('--device', $Device)
+    }
 
     # Some native backends write startup output directly to stderr. Discard both
     # streams, including native errors, without persisting user-derived content.

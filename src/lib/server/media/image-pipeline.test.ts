@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { AppError } from '../errors';
+import { failure } from '../../../../tests/helpers/app-error';
 import { IMAGE_VARIANTS, renderImageVariants } from './image-pipeline';
 
 /** A plain coloured rectangle is enough: only size and format are under test. */
@@ -40,16 +40,6 @@ function photo(size: number, jpegQuality: number): Promise<Buffer> {
 	return sharp(pixels, { raw: { width: size, height: size, channels: 3 } })
 		.jpeg({ quality: jpegQuality })
 		.toBuffer();
-}
-
-async function failure(run: Promise<unknown>): Promise<AppError> {
-	try {
-		await run;
-	} catch (err) {
-		if (err instanceof AppError) return err;
-		throw err;
-	}
-	throw new Error('expected a failure');
 }
 
 describe('renderImageVariants', () => {

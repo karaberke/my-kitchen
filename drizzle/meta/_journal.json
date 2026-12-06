@@ -64,6 +64,20 @@
       "when": 1791471469760,
       "tag": "0008_right_firebrand",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796536378591,
+      "tag": "0009_household_checklist",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796539218463,
+      "tag": "0010_grocery_aisle_preferences",
+      "breakpoints": true
     }
   ]
 }

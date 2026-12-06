@@ -15,30 +15,18 @@ async function stock(page: Page, name: string, quantity: string, unit: string) {
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-test('a purchase uses the selected catalog identity and merges with its existing stock', async ({
-	page
-}) => {
+test('a grocery purchase joins existing pantry stock under its catalog name', async ({ page }) => {
 	await register(page, 'Nadia');
 	await stock(page, 'chicken breast', '100', 'g');
 	await page.goto('/grocery');
-	await page.getByLabel('List name').fill('Dinner groceries');
-	await page.getByRole('button', { name: 'Start a list' }).click();
-	await page.getByRole('button', { name: 'Add item', exact: true }).first().click();
-	await page.locator('#line-name').fill('Dinner supplies');
-	await page.locator('#line-amount').fill('100');
-	await page.locator('#line-unit').selectOption('g');
-	await page.getByRole('button', { name: 'Add to list', exact: true }).click();
-	await page.getByRole('button', { name: 'Start shopping' }).click();
-	await page.getByRole('button', { name: 'Buy Dinner supplies', exact: true }).click();
-	await page.locator('#buy-qty').fill('100');
-	await page.locator('#buy-unit').selectOption('g');
-	await page.locator('#buy-ing').fill('chicken breast');
-	await page
-		.getByRole('option', { name: /chicken breast/i })
-		.first()
-		.click();
-	await page.getByRole('button', { name: 'Bought it', exact: true }).click();
-	await expect(page.getByText('All done here')).toBeVisible();
+	await page.getByRole('textbox', { name: 'Add item' }).fill('chicken breast');
+	await page.getByText('Quantity and unit', { exact: true }).click();
+	await page.getByLabel('Quantity', { exact: true }).fill('100');
+	await page.getByRole('combobox', { name: 'Unit' }).selectOption('g');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	const item = page.getByRole('checkbox', { name: 'chicken breast', exact: true });
+	await item.click();
+	await expect(item).toBeChecked();
 	await page.goto('/pantry');
 	await expect(page.getByText('200 g', { exact: true }).first()).toBeVisible();
 	await expect(page.locator('main').getByText('chicken breast', { exact: true })).toHaveCount(1);
@@ -71,4 +59,9 @@ test('substitute allocations show the lot unit and deduct that amount from the l
 	await expect(page.getByText('Pantry updated: 1 deduction')).toBeVisible();
 	await page.goto('/pantry');
 	await expect(page.getByText(/^(?:0\.9 kg|900 g)$/).first()).toBeVisible();
+	await page.goto('/pantry/history');
+	await page.getByRole('button', { name: 'Undo' }).first().click();
+	await expect(page.getByText('Undid: Cooked Small chicken supper')).toBeVisible();
+	await page.goto('/pantry');
+	await expect(page.getByText('1 kg', { exact: true }).first()).toBeVisible();
 });

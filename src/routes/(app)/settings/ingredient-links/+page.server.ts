@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { actionError, formText, guard } from '$lib/server/http';
+import { actionError, formRowIndexes, formText, guard } from '$lib/server/http';
 import type { Actions, PageServerLoadEvent } from './$types';
 import { db } from '$lib/server/db';
 import { requireUser } from '$lib/server/access';
@@ -16,13 +16,7 @@ export const load = guard(async (event: PageServerLoadEvent) => {
 
 /** Reads the rows the page posted: link.<i>.name plus the combobox fields. */
 function parseRows(fd: FormData) {
-	const indexes = new Set<number>();
-	for (const key of fd.keys()) {
-		const m = /^link\.(\d+)\./.exec(key);
-		if (m) indexes.add(Number(m[1]));
-	}
-	return [...indexes]
-		.sort((a, b) => a - b)
+	return formRowIndexes(fd, /^link\.(\d+)\./)
 		.map((i) => ({
 			name: formText(fd, `link.${i}.name`).trim(),
 			ingredientId: formText(fd, `link.${i}.match.ingredientId`).trim(),

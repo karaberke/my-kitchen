@@ -1,8 +1,5 @@
 <script lang="ts">
-	/**
-	 * One unlinked ingredient name on the pantry links screen. The row owns its
-	 * own choice, so a new list from the server simply builds new rows.
-	 */
+	import { untrack } from 'svelte';
 	import IngredientAutocomplete from '$lib/components/IngredientAutocomplete.svelte';
 	import type { UnlinkedGroup } from '$lib/server/ingredient-links';
 	import type { IngredientSuggestion } from '$lib/server/ingredients';
@@ -20,15 +17,12 @@
 		onchoice: (key: string, picked: boolean) => void;
 	} = $props();
 
-	// The proposal starts selected; ✕ in the combobox refuses it. The row owns
-	// its choice after mount; a new list from the server builds new rows.
-	/* svelte-ignore state_referenced_locally */
-	let ingredientId = $state<string | null>(group.proposal?.ingredientId ?? null);
-	/* svelte-ignore state_referenced_locally */
-	let identityLabel = $state<string | null>(group.proposal?.name ?? null);
+	// The keyed row owns its selection after mount.
+	const initial = untrack(() => group);
+	let ingredientId = $state<string | null>(initial.proposal?.ingredientId ?? null);
+	let identityLabel = $state<string | null>(initial.proposal?.name ?? null);
 	let createIdentity = $state(false);
-	/* svelte-ignore state_referenced_locally */
-	let search = $state(group.name);
+	let search = $state(initial.name);
 
 	// Only an empty row takes the assistant's pick; a choice of the user stays.
 	let suggested = $state(false);

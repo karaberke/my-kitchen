@@ -4,7 +4,8 @@
  * Usage: node scripts/promo/capture.mjs [--fixture artifacts/promo/fixture.json]
  * Keeps the unedited recording, genuine answer, screenshots and edit timestamps.
  */
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
@@ -43,11 +44,8 @@ if (
 // Windows sandbox sessions may have a separate LOCALAPPDATA from the installed browsers.
 if (process.platform === 'win32' && !process.env.PLAYWRIGHT_BROWSERS_PATH) {
 	const browserDirectory = path.join(homedir(), 'AppData', 'Local', 'ms-playwright');
-	try {
-		await access(browserDirectory);
+	if (existsSync(browserDirectory)) {
 		process.env.PLAYWRIGHT_BROWSERS_PATH = browserDirectory;
-	} catch {
-		// Playwright's normal lookup supplies the useful installation error.
 	}
 }
 const { chromium, expect } = await import('@playwright/test');
@@ -156,7 +154,7 @@ async function smoothScroll(locator, { top, anchor = 130, ifNeeded = false, self
 			);
 			const distance = target - from;
 			if (Math.abs(distance) < 2) return;
-			const duration = Math.min(850, Math.max(650, 650 + Math.abs(distance) * 0.15));
+			const duration = Math.min(850, 650 + Math.abs(distance) * 0.15);
 			const started = performance.now();
 			await new Promise((resolve) => {
 				function frame(time) {
@@ -237,7 +235,6 @@ try {
 			: route.abort();
 	});
 	await context.addInitScript(() => {
-		localStorage.setItem('my-kitchen:chat-read-aloud', '0');
 		localStorage.setItem('my-kitchen:cook-view', JSON.stringify({ mode: 'slides', textStep: 0 }));
 		// A brief, theme-colored touch pulse; no content, captions or interface replacements.
 		document.addEventListener('pointerdown', (event) => {
@@ -325,36 +322,18 @@ try {
 		'Open grocery list',
 		{ scroll: false }
 	);
-	await expect(page).toHaveURL(new RegExp(`/grocery/${fixture.groceryListId}$`));
-	await tap(
-		page.getByRole('button', { name: 'Add item', exact: true }).first(),
-		'Add a grocery item'
-	);
-	const addSheet = page.getByRole('dialog', { name: 'Add an item', exact: true });
-	await type(addSheet.getByLabel('Item', { exact: true }), 'butter', 'Type butter');
-	await tap(addSheet.getByRole('option', { name: /^butter\b/i }).first(), 'Choose butter');
-	await cut('Shorten the routine grocery quantity entry', async () => {
-		await addSheet.getByLabel('Amount', { exact: false }).fill('250');
-		mark('tap', 'Choose grams');
-		await addSheet.getByLabel('Unit', { exact: true }).selectOption('g');
-		await expect(addSheet.getByLabel('Amount', { exact: false })).toHaveValue('250');
-		await expect(addSheet.getByLabel('Unit', { exact: true })).toHaveValue('g');
+	await expect(page).toHaveURL(/\/grocery$/);
+	await type(page.getByRole('textbox', { name: 'Add item' }), 'butter', 'Type butter');
+	await tap(page.getByText('Quantity and unit', { exact: true }), 'Choose a quantity');
+	await cut('Enter the package size', async () => {
+		await page.getByLabel('Quantity', { exact: true }).fill('250');
+		await page.getByRole('combobox', { name: 'Unit' }).selectOption('g');
 	});
-	await expect(
-		addSheet.getByRole('checkbox', { name: /Subtract what the pantry already has/ })
-	).not.toBeChecked();
-	await pause(400);
 	await tap(
-		addSheet.getByRole('button', { name: 'Add to list', exact: true }),
+		page.getByRole('button', { name: 'Add', exact: true }),
 		'Save butter for the next shop'
 	);
-	await expect(addSheet).not.toBeVisible();
-	await expect(
-		page
-			.getByRole('listitem')
-			.filter({ hasText: /butter.*manual/ })
-			.first()
-	).toContainText('250 g');
+	await expect(page.getByRole('listitem').filter({ hasText: 'butter' })).toContainText('250 g');
 	await screenshot('04-butter-on-grocery-list');
 	mark('shot', 'groceryProof');
 	await pause(2300);
@@ -495,13 +474,9 @@ try {
 	await pause(4000);
 	end();
 	// Read-only verification after the story, outside the kept video segments.
-	await page.goto(`/grocery/${fixture.groceryListId}`);
-	await expect(
-		page
-			.getByRole('listitem')
-			.filter({ hasText: /butter.*manual/ })
-			.first()
-	).toContainText('250 g');
+	await page.goto('/grocery');
+	await expect(page.getByRole('checkbox', { name: 'butter', exact: true })).not.toBeChecked();
+	await expect(page.getByRole('listitem').filter({ hasText: 'butter' })).toContainText('250 g');
 	timeline.verification.butterRemainsOnGroceryList = true;
 	await screenshot('09-butter-still-on-list');
 	timeline.status = 'complete';

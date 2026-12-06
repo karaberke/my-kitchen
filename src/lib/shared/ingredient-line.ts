@@ -1,4 +1,4 @@
-import { parseAmount, VULGAR_CLASS } from './amount-parse';
+import { AMOUNT_LIMIT, parseAmount, VULGAR_CLASS } from './amount-parse';
 import type { Dec } from './decimal';
 import type { RecipeIngredientInput } from './recipe-input';
 import { collapseSpaces, normalizeName } from './text';
@@ -24,10 +24,11 @@ export const QUANTITY_PATTERN =
 export const RANGE_SEPARATOR = /\s*[-–—]\s*/;
 
 /** A leading quantity and the space after it. */
-const QUANTITY = new RegExp(`^${QUANTITY_PATTERN}\\s*`);
+const LEADING_QUANTITY = new RegExp(`^${QUANTITY_PATTERN}\\s*`);
 
 const BULLET = /^[-*•]\s+/;
 const INGREDIENT_LABEL = /^([^:]{1,100}):\s*(.+)$/;
+const SIZED_CONTAINERS = new Set(['bag', 'bottle', 'box', 'can', 'jar', 'package']);
 
 export interface SplitIngredient {
 	amount: string;
@@ -53,7 +54,7 @@ function parseLine(line: string): ParsedLine {
 	if (!original) return { ...empty, name: '' };
 	const written = original.replace(BULLET, '');
 	const labelled = INGREDIENT_LABEL.exec(written);
-	if (labelled && QUANTITY.test(labelled[2])) {
+	if (labelled && LEADING_QUANTITY.test(labelled[2])) {
 		const parsed = parseLine(labelled[2]);
 		// An explicit ingredient name beats a section label. A size alone is
 		// not an identity ("Eggs: 2 large"), so the label supplies that name.
@@ -65,7 +66,7 @@ function parseLine(line: string): ParsedLine {
 		return { ...parseLine(`${labelled[2]} ${labelled[1]}`), name: labelled[1].trim(), original };
 	}
 
-	const m = QUANTITY.exec(written);
+	const m = LEADING_QUANTITY.exec(written);
 	if (!m) return empty;
 
 	const parsed = parseAmount(lowEnd(m[1]));
@@ -82,16 +83,23 @@ function parseLine(line: string): ParsedLine {
 	rest = rest.replace(/^of\s+/i, '').trim();
 
 	let amount = parsed.value;
-	// "1 can (400 ml) coconut milk": the parenthesised measure is the one worth
-	// tracking, so it wins over the container count.
 	const paren = /^\(\s*([^)]+?)\s*\)\s*/.exec(rest);
 	if (paren) {
-		const inner = QUANTITY.exec(paren[1]);
+		const container = SIZED_CONTAINERS.has(unit);
+		const label = container ? paren[1].replace(/\s+(each|total)$/i, '') : paren[1];
+		const inner = LEADING_QUANTITY.exec(label);
 		const innerAmount = inner ? parseAmount(lowEnd(inner[1])) : ({ ok: false } as const);
-		// Only when the brackets hold exactly a measure, e.g. "(400 ml)".
-		const innerUnit = inner ? normalizeUnitInput(paren[1].slice(inner[0].length)) : null;
+		const innerUnit = inner ? normalizeUnitInput(label.slice(inner[0].length)) : null;
 		if (inner && innerAmount.ok && innerAmount.value !== null && innerUnit) {
-			amount = innerAmount.value;
+			// Container labels give the size of each package. Other measures can
+			// restate the total in another unit, as in "2 lb (907 g) flour".
+			if (container && !/\s+total$/i.test(paren[1])) {
+				if (RANGE_SEPARATOR.test(m[1]) || RANGE_SEPARATOR.test(inner[1])) return empty;
+				amount = amount.mul(innerAmount.value);
+				if (amount.gte(AMOUNT_LIMIT)) return empty;
+			} else {
+				amount = innerAmount.value;
+			}
 			unit = innerUnit;
 			rest = rest.slice(paren[0].length).trim();
 		}
@@ -178,7 +186,7 @@ export function ingredientRowsFromLine(line: string): RecipeIngredientInput[] {
 		const next = match.index + match[0].length;
 		// A comma between digits belongs to a decimal, never a list boundary.
 		if (/\d/.test(body[match.index - 1] ?? '') && /^,\d/.test(body.slice(match.index))) continue;
-		if (depth || !QUANTITY.test(body.slice(next))) continue;
+		if (depth || !LEADING_QUANTITY.test(body.slice(next))) continue;
 		parts.push(body.slice(start, match.index).trim());
 		start = next;
 	}
