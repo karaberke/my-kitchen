@@ -32,8 +32,7 @@ export async function purchaseChecklistItem(
 		tx,
 		ctx.userId,
 		{ ingredientId: item.ingredientId, newIngredientName: pantryName },
-		item.ingredientId,
-		'whole-name'
+		item.ingredientId
 	);
 	const eventId = await insertEvent(tx, {
 		householdId: ctx.householdId,

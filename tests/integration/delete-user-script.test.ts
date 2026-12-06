@@ -4,9 +4,8 @@ import { promisify } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { acceptInvite, createInvite, createHousehold } from '$lib/server/households';
-import { addStock } from '$lib/server/pantry';
 import { createCustomIngredient } from '$lib/server/ingredients';
-import { createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
+import { createUser, makeChickenRecipe, resetDb, stockLot } from './helpers';
 import { assertTestDatabaseUrl } from '../../scripts/test-database.mjs';
 
 const run = promisify(execFile);
@@ -34,19 +33,7 @@ describe('scripts/delete-user.mjs', () => {
 		const custom = await createCustomIngredient(db, alice.id, 'alice special paste');
 		// Alice stocks it herself: the lot lives in the shared household, which
 		// outlives her, so the ingredient is still referenced when she is deleted.
-		await addStock(
-			{ userId: alice.id, actorName: 'Alice', householdId: shared },
-			{
-				operationId: opId(),
-				ingredientId: custom.id,
-				newIngredientName: null,
-				quantity: d(200),
-				unit: 'g',
-				location: '',
-				expiresOn: null,
-				note: ''
-			}
-		);
+		await stockLot({ ...alice.ctx, householdId: shared }, custom.id, 200, 'g');
 
 		const { stdout } = await script([alice.email, '--yes']);
 		expect(stdout).toContain(`Deleted ${alice.email}`);

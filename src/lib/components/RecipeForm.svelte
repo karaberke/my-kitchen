@@ -3,13 +3,14 @@
 	import { enhance } from '$app/forms';
 	import { beforeNavigate } from '$app/navigation';
 	import Alert from './Alert.svelte';
+	import RecipeRowList from './RecipeRowList.svelte';
 	import RecipeImagePicker from './RecipeImagePicker.svelte';
 	import RecipeIngredientRows, {
 		blankIngredient,
 		rowFrom,
 		type IngredientRow
 	} from './RecipeIngredientRows.svelte';
-	import { focusRow, move } from '$lib/client/rows';
+	import { focusRow } from '$lib/client/rows';
 	import { resizeForUpload } from '$lib/client/image-resize';
 	import {
 		parseRecipeForm,
@@ -138,18 +139,6 @@
 		steps = steps.filter((_, idx) => idx !== i);
 		if (!steps.length) steps = [blankStep()];
 		settle();
-	}
-	function moveStep(from: number, to: number) {
-		steps = move(steps, from, to);
-		settle();
-	}
-
-	// Drag & drop (pointer) — keyboard users have the up/down buttons.
-	let dragging = $state<number | null>(null);
-	function onDrop(index: number) {
-		if (dragging === null) return;
-		moveStep(dragging, index);
-		dragging = null;
 	}
 </script>
 
@@ -333,83 +322,39 @@
 			>
 		</div>
 		{#if errors.steps}<Alert class="mb-2" kind="error">{errors.steps}</Alert>{/if}
-		<ol class="flex flex-col gap-2.5">
-			{#each steps as step, i (step.key)}
-				<li
-					class="card p-3 {dragging === i ? 'opacity-50' : ''}"
-					ondragover={(e) => {
-						if (dragging !== null) e.preventDefault();
-					}}
-					ondrop={(e) => {
-						e.preventDefault();
-						onDrop(i);
-					}}
-				>
-					<div class="flex items-start gap-2">
-						<button
-							type="button"
-							class="icon-btn mt-6 cursor-grab touch-none"
-							draggable="true"
-							ondragstart={() => (dragging = i)}
-							ondragend={() => (dragging = null)}
-							aria-label="Drag to reorder step {i + 1}"
-							title="Drag to reorder">⋮⋮</button
+		<RecipeRowList bind:rows={steps} rowName="step" onsettle={settle} onremove={removeStep}>
+			{#snippet children(step, i)}
+				<div class="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_3fr]">
+					<div>
+						<label class="label" for="step-{i}-section"
+							>Section <span class="font-normal text-sage">(optional)</span></label
 						>
-						<div class="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_3fr]">
-							<div>
-								<label class="label" for="step-{i}-section"
-									>Section <span class="font-normal text-sage">(optional)</span></label
-								>
-								<input
-									class="field"
-									id="step-{i}-section"
-									name="step.{i}.section"
-									bind:value={step.section}
-									placeholder="Baking day"
-								/>
-							</div>
-							<div>
-								<label class="label" for="step-{i}-text">Step {i + 1}</label>
-								<textarea
-									class="field min-h-20"
-									id="step-{i}-text"
-									name="step.{i}.text"
-									bind:value={step.text}
-									placeholder="Heat the oven to 220°C…"
-									onkeydown={(e) => {
-										if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-											e.preventDefault();
-											addStep(i);
-										}
-									}}></textarea>
-							</div>
-						</div>
+						<input
+							class="field"
+							id="step-{i}-section"
+							name="step.{i}.section"
+							bind:value={step.section}
+							placeholder="Baking day"
+						/>
 					</div>
-					<div class="mt-2 flex items-center justify-end gap-2 pl-11">
-						<button
-							type="button"
-							class="icon-btn"
-							onclick={() => moveStep(i, i - 1)}
-							disabled={i === 0}
-							aria-label="Move step {i + 1} up">↑</button
-						>
-						<button
-							type="button"
-							class="icon-btn"
-							onclick={() => moveStep(i, i + 1)}
-							disabled={i === steps.length - 1}
-							aria-label="Move step {i + 1} down">↓</button
-						>
-						<button
-							type="button"
-							class="icon-btn text-brick-dark"
-							onclick={() => removeStep(i)}
-							aria-label="Remove step {i + 1}">✕</button
-						>
+					<div>
+						<label class="label" for="step-{i}-text">Step {i + 1}</label>
+						<textarea
+							class="field min-h-20"
+							id="step-{i}-text"
+							name="step.{i}.text"
+							bind:value={step.text}
+							placeholder="Heat the oven to 220°C…"
+							onkeydown={(e) => {
+								if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+									e.preventDefault();
+									addStep(i);
+								}
+							}}></textarea>
 					</div>
-				</li>
-			{/each}
-		</ol>
+				</div>
+			{/snippet}
+		</RecipeRowList>
 		<button type="button" class="btn-secondary btn-sm mt-2.5" onclick={() => addStep()}
 			>+ Add step</button
 		>
@@ -441,7 +386,7 @@
 	</section>
 
 	<div
-		class="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-wrap items-center gap-2.5 border-t border-sand bg-cream/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-[16px] md:border"
+		class="sticky bottom-[calc(var(--mobile-nav-height)+8px)] z-20 -mx-4 flex flex-wrap items-center gap-2.5 border-t border-sand bg-cream/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:rounded-[16px] md:border"
 	>
 		<span class="text-[12px] text-sage" aria-live="polite"
 			>{tidying

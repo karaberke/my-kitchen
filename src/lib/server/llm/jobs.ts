@@ -5,6 +5,7 @@ import { requireUserApi } from '$lib/server/access';
 import { AppError } from '$lib/server/errors';
 import { resolveIngredientNames } from '$lib/server/ingredient-match';
 import { saveRecipeInput } from '$lib/server/recipe-form';
+import { recipeNameCandidates } from '$lib/shared/ingredient-name';
 import type { RecipeFormInput } from '$lib/shared/recipe-input';
 import { claimLlmCall } from './client';
 import {
@@ -148,7 +149,8 @@ async function asDraft(userId: string, input: RecipeFormInput): Promise<RecipeFo
 	const hits = await resolveIngredientNames(
 		db,
 		userId,
-		input.ingredients.map((i) => i.name).filter((n) => n.trim())
+		input.ingredients.map((i) => i.name),
+		recipeNameCandidates
 	);
 	return {
 		...input,

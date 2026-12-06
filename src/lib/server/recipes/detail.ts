@@ -27,18 +27,10 @@ export interface RecipeIngredientView extends Omit<
 	stockOther: { quantity: string; unit: string }[];
 }
 
-export interface RecipeContent {
-	title: string;
-	description: string;
-	baseServings: string | null;
-	yieldNote: string;
-	prepMinutes: number | null;
-	cookMinutes: number | null;
-	source: string;
-	notes: string;
-	tags: string[];
-	convention: string;
-	revision: number;
+export interface RecipeContent extends Pick<
+	typeof recipes.$inferSelect,
+	keyof typeof recipeContentColumns | 'revision' | 'sourceAttribution'
+> {
 	ingredients: Omit<typeof recipeIngredients.$inferSelect, 'recipeId'>[];
 	steps: Omit<typeof recipeSteps.$inferSelect, 'recipeId'>[];
 }
@@ -50,7 +42,6 @@ export interface RecipeDetail extends RecipeContent {
 	isOwner: boolean;
 	ownerName: string;
 	isFavorite: boolean;
-	sourceAttribution: string;
 	/** the imported file this recipe was read from, openable by anyone who can read the recipe */
 	sourceFile: { id: string; filename: string; pageCount: number | null } | null;
 	image: {
@@ -129,14 +120,17 @@ function readRecipeRows(dbx: DbOrTx, recipeId: string) {
 	]);
 }
 
-/** Read editable content for publication checks without loading the household view. */
 export async function getRecipeContent(
 	dbx: DbOrTx,
 	userId: string,
 	recipeId: string
 ): Promise<RecipeContent> {
 	const [recipe] = await dbx
-		.select({ ...recipeContentColumns, revision: recipes.revision })
+		.select({
+			...recipeContentColumns,
+			revision: recipes.revision,
+			sourceAttribution: recipes.sourceAttribution
+		})
 		.from(recipes)
 		.where(and(eq(recipes.id, recipeId), recipeReadableBy(userId)))
 		.limit(1);

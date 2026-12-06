@@ -94,7 +94,7 @@
 		<!-- Mobile tab bar -->
 		<nav
 			aria-label="Main"
-			class="no-print fixed inset-x-0 bottom-0 z-30 flex h-[calc(64px+env(safe-area-inset-bottom))] items-start border-t border-sand bg-cream/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+			class="no-print fixed inset-x-0 bottom-0 z-30 flex h-(--mobile-nav-height) items-start border-t border-sand bg-cream/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
 		>
 			{#each tabs as t (t.href)}
 				<a
@@ -116,6 +116,10 @@
 
 <style>
 	@media (width < 48rem) {
+		:global(html):has(.app-content) {
+			--mobile-nav-height: calc(64px + env(safe-area-inset-bottom));
+			scroll-padding-bottom: var(--mobile-nav-height);
+		}
 		.app-content:has(> main > :global([data-mobile-layout='inset'])) {
 			--gutter: 20px;
 			@media (max-width: 32rem) {

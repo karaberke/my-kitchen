@@ -1,6 +1,5 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
-	groceryBatches,
 	groceryLines,
 	inventoryEvents,
 	inventoryMovements,
@@ -11,6 +10,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { householdActor, type ActorContext } from '$lib/server/access';
 import { AppError, ReviewConflict } from '$lib/server/errors';
 import { bumpList } from '$lib/server/grocery';
+import { restorePlannedBatch } from '$lib/server/grocery/batches';
 import {
 	applyMovements,
 	bumpHouseholdRevisions,
@@ -188,28 +188,8 @@ export async function undoLockedEvent(
 			}))
 		);
 
-	// Restore planned servings for cooking events linked to a batch.
-	if (original.kind === 'cook' && original.batchId && original.plannedServingsFulfilled) {
-		const restore = Dec.from(original.plannedServingsFulfilled);
-		if (restore.isPositive()) {
-			const [batch] = await tx
-				.select()
-				.from(groceryBatches)
-				.where(eq(groceryBatches.id, original.batchId))
-				.for('update');
-			if (batch) {
-				const fulfilled = Dec.max(Dec.zero, Dec.from(batch.fulfilledServings).sub(restore));
-				await tx
-					.update(groceryBatches)
-					.set({
-						fulfilledServings: fulfilled.toDb(),
-						status: fulfilled.gte(Dec.from(batch.servings)) ? 'fulfilled' : 'planned'
-					})
-					.where(eq(groceryBatches.id, batch.id));
-				touchedLists.add(batch.listId);
-			}
-		}
-	}
+	const batchListId = await restorePlannedBatch(tx, original);
+	if (batchListId) touchedLists.add(batchListId);
 
 	for (const listId of touchedLists) await bumpList(tx, listId);
 	await bumpHouseholdRevisions(tx, ctx.householdId, {

@@ -2,7 +2,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { requireUserApi } from '$lib/server/access';
 import { AppError } from '$lib/server/errors';
-import { getRecipeDetail, recipeToPlainText } from '$lib/server/recipes';
+import { getRecipeContent, recipeToPlainText } from '$lib/server/recipes';
 import { claimLlmCall, completeChat, type LlmMessage } from './client';
 import { RECIPE_ASK_SYSTEM, RECIPE_ASK_TASK } from './prompts';
 import { parsePositiveAmount } from '$lib/shared/amount-parse';
@@ -94,7 +94,7 @@ export async function askAboutRecipe(
 	const servings = arg.servings === undefined ? undefined : parsePositiveAmount(arg.servings);
 	if (servings === null) throw new AppError(400, 'Servings must be a positive number.');
 	// The access check: a recipe this user cannot read is a 404, before any quota is spent.
-	const recipe = await getRecipeDetail(db, user.id, arg.recipeId, null);
+	const recipe = await getRecipeContent(db, user.id, arg.recipeId);
 	claimLlmCall(user.id, 'chat');
 	const text = recipeToPlainText(recipe, servings).slice(0, LLM_MAX_INPUT_CHARS);
 	const messages = buildRecipeChatMessages(

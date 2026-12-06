@@ -31,27 +31,27 @@ describe('pantry add-lot ingredient matching', () => {
 		expect(mine).toHaveLength(0);
 	});
 
-	it('makes a private identity for a typed name the catalog does not cover', async () => {
-		const user = await createUser('Alice');
-		const milk = await catalogIngredientId('milk');
+	it.each(['Almond milk', 'milk (powder)', 'milk, powdered'])(
+		'keeps the full pantry name %s',
+		async (name) => {
+			const user = await createUser('Alice');
 
-		const { result } = await addStock(user.ctx, {
-			operationId: opId(),
-			ingredientId: null,
-			newIngredientName: 'Almond milk',
-			quantity: d(1),
-			unit: 'l',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+			const { result } = await addStock(user.ctx, {
+				operationId: opId(),
+				ingredientId: null,
+				newIngredientName: name,
+				quantity: d(1),
+				unit: 'l',
+				location: '',
+				expiresOn: null,
+				note: ''
+			});
 
-		expect(result.ingredientId).not.toBe(milk);
-		const [mine] = await db
-			.select({ id: ingredients.id, name: ingredients.name, ownerUserId: ingredients.ownerUserId })
-			.from(ingredients)
-			.where(eq(ingredients.id, result.ingredientId));
-		expect(mine.ownerUserId).toBe(user.id);
-		expect(mine.name).toBe('Almond milk');
-	});
+			const [mine] = await db
+				.select({ name: ingredients.name, ownerUserId: ingredients.ownerUserId })
+				.from(ingredients)
+				.where(eq(ingredients.id, result.ingredientId));
+			expect(mine).toEqual({ name, ownerUserId: user.id });
+		}
+	);
 });

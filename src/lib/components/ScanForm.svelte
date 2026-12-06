@@ -276,7 +276,7 @@
 			bind:identityLabel
 			bind:createIdentity
 			bind:proposed
-			propose
+			propose="stock"
 		/>
 		<p class="hint">
 			{#if ingredientId}
@@ -327,8 +327,6 @@
 		bind:unit
 		quantityName="packageQuantity"
 		quantityLabel="One package holds"
-		quantityPlaceholder="500"
-		quantityRequired
 		unitPlaceholder="Select a unit"
 		locationPlaceholder="Pantry"
 		expiresHint="A barcode cannot say when this package expires."

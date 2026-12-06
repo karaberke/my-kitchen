@@ -1,19 +1,15 @@
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
-import type { DbOrTx, Tx } from '$lib/server/db';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { inPgArray, type DbOrTx, type Tx } from '$lib/server/db';
 import { groceryAislePreferences, groceryLines } from '$lib/server/db/schema';
 import { AppError } from '$lib/server/errors';
 import { resolveIngredientNames } from '$lib/server/ingredient-match';
-import { getIngredientMeta } from '$lib/server/ingredients';
 import {
+	groceryCategoryOrOther,
 	isGroceryCategory,
 	OTHER_CATEGORY,
 	type GroceryCategory
 } from '$lib/shared/grocery-categories';
 import { normalizeName } from '$lib/shared/text';
-
-function storedAisle(category: string): GroceryCategory {
-	return isGroceryCategory(category) ? category : OTHER_CATEGORY;
-}
 
 export function aisleInput(raw: string | null | undefined): GroceryCategory | undefined {
 	if (!raw) return undefined;
@@ -29,7 +25,7 @@ export async function shownAisles(
 ): Promise<GroceryCategory[]> {
 	const items = lines.map((line) => ({
 		key: line.status === 'pending' ? normalizeName(line.name) : '',
-		category: storedAisle(line.category)
+		category: groceryCategoryOrOther(line.category)
 	}));
 	const keys = [...new Set(items.map((item) => item.key).filter(Boolean))];
 	if (!keys.length) return items.map((item) => item.category);
@@ -42,7 +38,7 @@ export async function shownAisles(
 		.where(
 			and(
 				eq(groceryAislePreferences.householdId, householdId),
-				inArray(groceryAislePreferences.nameNormalized, keys)
+				inPgArray(groceryAislePreferences.nameNormalized, keys)
 			)
 		);
 	const preferences = new Map(rows.map((row) => [row.key, row.category]));
@@ -53,15 +49,10 @@ export async function shownAisles(
 		else if (item.key && item.category === OTHER_CATEGORY) unresolved.push(item);
 	}
 	const names = [...new Set(unresolved.map((item) => item.key))];
-	const hits = await resolveIngredientNames(dbx, null, names, 'whole-name');
-	const meta = await getIngredientMeta(
-		dbx,
-		[...hits.values()].flatMap((hit) => (hit ? [hit.ingredientId] : []))
-	);
+	const hits = await resolveIngredientNames(dbx, null, names);
 	for (const item of unresolved) {
 		const hit = hits.get(item.key);
-		const category = hit && meta.get(hit.ingredientId)?.category;
-		if (category) item.category = storedAisle(category);
+		if (hit) item.category = groceryCategoryOrOther(hit.category);
 	}
 	return items.map((item) => item.category);
 }
@@ -109,5 +100,5 @@ export async function chooseAisle(
 	await tx
 		.update(groceryLines)
 		.set({ category, revision: sql`${groceryLines.revision} + 1`, updatedAt: sql`now()` })
-		.where(inArray(groceryLines.id, ids));
+		.where(inPgArray(groceryLines.id, ids));
 }

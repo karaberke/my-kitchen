@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, or, exists, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, type DbOrTx, type Tx } from '$lib/server/db';
 import { images, recipes } from '$lib/server/db/schema';
-import { recipeReadableBy } from '$lib/server/access';
+import { recipeMediaReadableBy } from '$lib/server/access';
 import { serverEnv } from '$lib/server/env';
 import { AppError } from '$lib/server/errors';
 import { withTransaction } from '$lib/server/operations';
@@ -124,7 +124,6 @@ export async function storeRecipeImageFromUrl(userId: string, url: string): Prom
 	return bounded(env.IMAGE_CONCURRENCY, () => storeImageBytes(userId, buffer));
 }
 
-/** An image is readable by its owner or by anyone who can read a recipe using it. */
 export async function loadReadableImage(dbx: DbOrTx, userId: string, imageId: string) {
 	const [row] = await dbx
 		.select({
@@ -138,12 +137,7 @@ export async function loadReadableImage(dbx: DbOrTx, userId: string, imageId: st
 		.where(
 			and(
 				eq(images.id, imageId),
-				or(
-					eq(images.ownerUserId, userId),
-					exists(
-						sql`(select 1 from ${recipes} where ${recipes.imageId} = ${images.id} and ${recipeReadableBy(userId)})`
-					)
-				)
+				recipeMediaReadableBy(userId, images.ownerUserId, eq(recipes.imageId, images.id))
 			)
 		)
 		.limit(1);

@@ -1,6 +1,6 @@
 export { parseListParams, listRecipes, listRecipeOptions, listUserTags } from './list';
 export type { RecipeCard } from './list';
-export { getRecipeDetail } from './detail';
+export { getRecipeContent, getRecipeDetail } from './detail';
 export type { RecipeIngredientView, RecipeDetail } from './detail';
 export {
 	recipeToFormInput,

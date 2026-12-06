@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /** Runs EXPLAIN (ANALYZE, BUFFERS) for representative queries against the seeded database. */
 import postgres from 'postgres';
+import { sslOptions } from './db-ssl.mjs';
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is not set');
-const sql = postgres(url, { max: 1, onnotice: () => {} });
+const ssl = sslOptions(process.env.DATABASE_SSL);
+const sql = postgres(url, { max: 1, ssl, onnotice: () => {} });
 const [u] = await sql`select id from "user" where email = 'perf1@example.test'`;
 if (!u) {
 	console.error('run scripts/seed-perf.mjs first');

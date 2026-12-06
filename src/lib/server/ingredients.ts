@@ -9,10 +9,10 @@ import {
 	recipeIngredients,
 	stockLots
 } from '$lib/server/db/schema';
-import { matchCandidates } from '$lib/shared/ingredient-name';
+import { recipeNameCandidates } from '$lib/shared/ingredient-name';
 import { collapseSpaces, INGREDIENT_NAME_MAX, normalizeName } from '$lib/shared/text';
 import { AppError } from '$lib/server/errors';
-import { OTHER_CATEGORY, isGroceryCategory } from '$lib/shared/grocery-categories';
+import { OTHER_CATEGORY, groceryCategoryOrOther } from '$lib/shared/grocery-categories';
 
 export { INGREDIENT_NAME_MAX } from '$lib/shared/text';
 
@@ -72,7 +72,7 @@ export async function searchIngredients(
 	if (!q) return [];
 	const prefix = q.replace(/[\\%_]/g, (c) => `\\${c}`) + '%';
 	const exact = sql.join(
-		matchCandidates(query).map((c) => sql`${c}`),
+		recipeNameCandidates(query).map((c) => sql`${c}`),
 		sql`, `
 	);
 	const used = householdId
@@ -162,11 +162,10 @@ export async function createCustomIngredient(
 	db: DbOrTx,
 	userId: string,
 	name: string,
-	category: string = 'Other'
+	category: string = OTHER_CATEGORY
 ) {
 	const clean = validateIngredientName(name);
 	const normalized = normalizeName(clean);
-	const cat = isGroceryCategory(category) ? category : OTHER_CATEGORY;
 	const [existing] = await db
 		.select({ id: ingredients.id, name: ingredients.name, category: ingredients.category })
 		.from(ingredients)
@@ -176,7 +175,12 @@ export async function createCustomIngredient(
 	if (existing) return existing;
 	const [created] = await db
 		.insert(ingredients)
-		.values({ ownerUserId: userId, name: clean, nameNormalized: normalized, category: cat })
+		.values({
+			ownerUserId: userId,
+			name: clean,
+			nameNormalized: normalized,
+			category: groceryCategoryOrOther(category)
+		})
 		.onConflictDoNothing()
 		.returning({ id: ingredients.id, name: ingredients.name, category: ingredients.category });
 	if (created) return created;

@@ -7,6 +7,7 @@
  * Usage: node --env-file=.env scripts/seed-perf.mjs [--households 10 --recipes 200 --lots 200 --lines 300]
  */
 import postgres from 'postgres';
+import { sslOptions } from './db-ssl.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -28,7 +29,8 @@ const LINES = Number(args.lines ?? 300);
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is not set');
-const sql = postgres(url, { max: 4, onnotice: () => {} });
+const ssl = sslOptions(process.env.DATABASE_SSL);
+const sql = postgres(url, { max: 4, ssl, onnotice: () => {} });
 
 // deterministic PRNG
 let seed = 20260909;

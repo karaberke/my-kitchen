@@ -2,7 +2,10 @@ import { expect, test } from '@playwright/test';
 import { createRecipe, register } from './helpers';
 
 test.describe('recipes', () => {
-	test('registration, draft, full save, edit, duplicate, export, delete', async ({ page }) => {
+	test('registration, draft, full save, edit, duplicate, export, delete', async ({
+		page,
+		hasTouch
+	}) => {
 		await register(page, 'Alice');
 		// draft with only a title
 		await page.goto('/recipes/new');
@@ -42,6 +45,25 @@ test.describe('recipes', () => {
 		// edit
 		await page.getByRole('link', { name: 'Edit' }).click();
 		await page.getByLabel('Title').fill('Sheet-pan chicken with lemon');
+		await page.getByRole('button', { name: '+ Add ingredient' }).click();
+		await page.locator('#ing-1-name').fill('lemon');
+		await page
+			.getByRole('option', { name: /^lemon\b/i })
+			.first()
+			.click();
+		await page.locator('#ing-1-preparation').click();
+		if (hasTouch) {
+			await page.getByRole('button', { name: 'Move ingredient 2 up' }).tap();
+		} else {
+			await page
+				.getByRole('button', { name: 'Drag to reorder ingredient 2' })
+				.dragTo(page.getByRole('button', { name: 'Drag to reorder ingredient 1' }));
+		}
+		await expect(page.locator('#ing-0-name')).toHaveValue('lemon');
+		await page.getByRole('button', { name: '+ Add step' }).click();
+		await page.locator('#step-1-text').fill('Squeeze the lemon.');
+		await page.getByRole('button', { name: 'Move step 2 up' }).click();
+		await expect(page.locator('#step-0-text')).toHaveValue('Squeeze the lemon.');
 		await page.getByRole('button', { name: 'Save changes' }).click();
 		await expect(page.getByRole('heading', { name: 'Sheet-pan chicken with lemon' })).toBeVisible();
 

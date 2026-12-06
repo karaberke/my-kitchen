@@ -1,12 +1,7 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { db, type DbOrTx } from '$lib/server/db';
-import {
-	groceryBatches,
-	groceryLists,
-	ingredients,
-	recipeIngredients
-} from '$lib/server/db/schema';
+import { ingredients, recipeIngredients } from '$lib/server/db/schema';
 import {
 	assertMember,
 	assertRecipeReadable,
@@ -17,7 +12,7 @@ import {
 } from '$lib/server/access';
 import { AppError, ReviewConflict } from '$lib/server/errors';
 import { assertIngredientsVisible, getIngredientMeta } from '$lib/server/ingredients';
-import { bumpList } from '$lib/server/grocery';
+import { fulfillPlannedBatch, listPlannedBatches } from '$lib/server/grocery/batches';
 import {
 	activeLotsForIngredients,
 	applyMovements,
@@ -71,13 +66,7 @@ export interface CookPreview {
 	servings: string;
 	convention: Convention;
 	items: CookPreviewItem[];
-	batches: {
-		id: string;
-		listId: string;
-		listName: string;
-		servings: string;
-		remainingServings: string;
-	}[];
+	batches: Awaited<ReturnType<typeof listPlannedBatches>>;
 }
 
 export async function previewCooking(
@@ -107,25 +96,7 @@ export async function previewCooking(
 			.from(recipeIngredients)
 			.where(eq(recipeIngredients.recipeId, recipe.id))
 			.orderBy(asc(recipeIngredients.position)),
-		dbx
-			.select({
-				id: groceryBatches.id,
-				listId: groceryBatches.listId,
-				listName: groceryLists.name,
-				servings: groceryBatches.servings,
-				fulfilled: groceryBatches.fulfilledServings
-			})
-			.from(groceryBatches)
-			.innerJoin(groceryLists, eq(groceryLists.id, groceryBatches.listId))
-			.where(
-				and(
-					eq(groceryLists.householdId, ctx.householdId),
-					eq(groceryBatches.recipeId, recipe.id),
-					eq(groceryBatches.status, 'planned'),
-					inArray(groceryLists.status, ['draft', 'shopping'])
-				)
-			)
-			.orderBy(asc(groceryBatches.createdAt))
+		listPlannedBatches(dbx, ctx.householdId, recipe.id)
 	]);
 	const ingredientIds = rows.map((r) => r.ingredientId).filter((x): x is string => !!x);
 	const [meta, lots] = await Promise.all([
@@ -224,16 +195,7 @@ export async function previewCooking(
 		servings: servings.toString(),
 		convention,
 		items,
-		batches: batches.map((b) => ({
-			id: b.id,
-			listId: b.listId,
-			listName: b.listName,
-			servings: Dec.from(b.servings).toString(),
-			remainingServings: Dec.max(
-				Dec.zero,
-				Dec.from(b.servings).sub(Dec.from(b.fulfilled))
-			).toString()
-		}))
+		batches
 	};
 }
 
@@ -370,41 +332,7 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 				);
 			}
 
-			let plannedFulfilled: Dec | null = null;
-			let unplanned: Dec | null = null;
-			if (input.batchId) {
-				const [batch] = await tx
-					.select({
-						id: groceryBatches.id,
-						listId: groceryBatches.listId,
-						servings: groceryBatches.servings,
-						fulfilled: groceryBatches.fulfilledServings,
-						status: groceryBatches.status,
-						recipeId: groceryBatches.recipeId,
-						householdId: groceryLists.householdId
-					})
-					.from(groceryBatches)
-					.innerJoin(groceryLists, eq(groceryLists.id, groceryBatches.listId))
-					.where(eq(groceryBatches.id, input.batchId))
-					.for('update', { of: groceryBatches });
-				if (!batch || batch.householdId !== ctx.householdId || batch.recipeId !== recipe.id)
-					throw new AppError(404, 'Planned batch not found');
-				const remaining = Dec.max(
-					Dec.zero,
-					Dec.from(batch.servings).sub(Dec.from(batch.fulfilled))
-				);
-				plannedFulfilled = Dec.min(remaining, input.servings);
-				unplanned = input.servings.sub(plannedFulfilled);
-				const newFulfilled = Dec.from(batch.fulfilled).add(plannedFulfilled);
-				await tx
-					.update(groceryBatches)
-					.set({
-						fulfilledServings: newFulfilled.toDb(),
-						status: newFulfilled.gte(Dec.from(batch.servings)) ? 'fulfilled' : 'planned'
-					})
-					.where(eq(groceryBatches.id, batch.id));
-				await bumpList(tx, batch.listId);
-			}
+			const batchFulfillment = await fulfillPlannedBatch(tx, ctx.householdId, input);
 
 			const ingredientNames = await getIngredientMeta(
 				tx,
@@ -445,9 +373,7 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 				recipeTitle: recipe.title,
 				recipeRevision: recipe.revision,
 				servings: input.servings,
-				batchId: input.batchId,
-				plannedServingsFulfilled: plannedFulfilled,
-				unplannedServings: unplanned,
+				...batchFulfillment,
 				summary: `Cooked ${recipe.title} (${input.servings.toHuman()} servings)`,
 				details: {
 					usage,
@@ -474,8 +400,8 @@ export async function finishCooking(ctx: ActorContext, input: FinishCookingInput
 			return {
 				eventId,
 				deductions: deductions.length,
-				plannedServingsFulfilled: plannedFulfilled?.toString() ?? null,
-				unplannedServings: unplanned?.toString() ?? null
+				plannedServingsFulfilled: batchFulfillment?.plannedServingsFulfilled.toString() ?? null,
+				unplannedServings: batchFulfillment?.unplannedServings.toString() ?? null
 			};
 		}
 	);

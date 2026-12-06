@@ -9,36 +9,22 @@ export function singular(name: string): string | null {
 	return null;
 }
 
-export type IngredientNameForm = 'recipe-line' | 'whole-name';
-
-/**
- * The names to look up for one recipe ingredient, best first. Each rule only
- * removes wording the catalog never carries; nothing splits a name, so a line
- * that holds a choice ("sugar or honey") stays unmatched on purpose.
- *
- * Whole names keep bracket and comma qualifiers as part of the name, so only
- * the whole normalized name and its singular are offered: a grocery item
- * "milk (powder)" is not ordinary milk.
- */
-export function matchCandidates(raw: string, form: IngredientNameForm = 'recipe-line'): string[] {
-	const base = normalizeName(raw);
-	if (!base) return [];
-	const names =
-		form === 'whole-name'
-			? [base]
-			: [
-					base,
-					normalizeName(raw.replace(/\([^)]*\)/g, ' ')),
-					normalizeName(raw.split(',')[0]),
-					normalizeName(raw.replace(/\([^)]*\)/g, ' ').split(',')[0])
-				];
-	const out: string[] = [];
-	for (const name of names) {
-		if (name && !out.includes(name)) out.push(name);
-	}
-	for (const name of [...out]) {
+function withSingularForms(rawNames: string[]): string[] {
+	const names = new Set(rawNames.map(normalizeName).filter(Boolean));
+	for (const name of [...names]) {
 		const one = singular(name);
-		if (one && !out.includes(one)) out.push(one);
+		if (one) names.add(one);
 	}
-	return out;
+	return [...names];
+}
+
+/** Stock names keep qualifiers such as the "powder" in "milk (powder)". */
+export function wholeNameCandidates(name: string): string[] {
+	return withSingularForms([name]);
+}
+
+/** Recipe lines may append preparation in parentheses or after a comma. */
+export function recipeNameCandidates(raw: string): string[] {
+	const unbracketed = raw.replace(/\([^)]*\)/g, ' ');
+	return withSingularForms([raw, unbracketed, raw.split(',')[0], unbracketed.split(',')[0]]);
 }

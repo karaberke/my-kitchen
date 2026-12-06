@@ -9,7 +9,7 @@ import { UNITS } from '$lib/shared/units';
 import { ingredientLine } from '$lib/shared/ingredient-line';
 import { scaleAmount } from '$lib/shared/scaling';
 import { prepareStepIngredients, scaledStepLine } from '$lib/shared/step-amounts';
-import { recipeColumns, recipeRevisionColumns, type RecipeDetail } from './detail';
+import { recipeColumns, recipeRevisionColumns, type RecipeContent } from './detail';
 
 /* ---------------------------- export ---------------------------- */
 
@@ -133,104 +133,52 @@ export async function exportRecipes(
 	};
 }
 
-/** A recipe ready to print as plain text: every amount is already the text to show. */
-interface PlainRecipe {
-	title: string;
-	description: string;
-	/** The servings to show, or empty when the recipe has none. */
-	servings: string;
-	yieldNote: string;
-	prepMinutes: string;
-	cookMinutes: string;
-	ingredients: {
-		quantity: string;
-		name: string;
-		preparation: string;
-		group: string;
-		optional: boolean;
-	}[];
-	steps: { section: string; text: string }[];
-	notes: string;
-	source: string;
-	sourceAttribution: string;
-}
+export function recipeToPlainText(recipe: RecipeContent, servings?: Dec): string {
+	const base = recipe.baseServings ? Dec.from(recipe.baseServings) : null;
+	const scale =
+		base?.isPositive() && servings?.isPositive()
+			? { base, target: servings, ingredients: prepareStepIngredients(recipe.ingredients) }
+			: null;
+	const lines = [recipe.title.toUpperCase(), ''];
+	if (recipe.description) lines.push(recipe.description, '');
 
-/** The text of a `PlainRecipe`, with the title in capitals as a printed heading. */
-function renderPlainRecipe(r: PlainRecipe): string {
-	const lines: string[] = [r.title.toUpperCase(), ''];
-	if (r.description) lines.push(r.description, '');
 	const meta: string[] = [];
-	if (r.servings) meta.push(`Serves ${r.servings}${r.yieldNote ? ` (${r.yieldNote})` : ''}`);
-	else if (r.yieldNote) meta.push(`Makes ${r.yieldNote}`);
-	if (r.prepMinutes) meta.push(`Prep ${r.prepMinutes} min`);
-	if (r.cookMinutes) meta.push(`Cook ${r.cookMinutes} min`);
+	if (base) {
+		const yieldNote = recipe.yieldNote ? ` (${recipe.yieldNote})` : '';
+		meta.push(`Serves ${(scale?.target ?? base).toHuman()}${yieldNote}`);
+	}
+	if (recipe.prepMinutes) meta.push(`Prep ${recipe.prepMinutes} min`);
+	if (recipe.cookMinutes) meta.push(`Cook ${recipe.cookMinutes} min`);
 	if (meta.length) lines.push(meta.join(' · '), '');
+
 	lines.push('INGREDIENTS');
 	let group = '';
-	for (const i of r.ingredients) {
-		if (i.group && i.group !== group) {
-			group = i.group;
+	for (const ingredient of recipe.ingredients) {
+		if (ingredient.groupName && ingredient.groupName !== group) {
+			group = ingredient.groupName;
 			lines.push(`  ${group}:`);
 		}
-		const line = ingredientLine({
-			quantity: i.quantity,
-			name: i.name,
-			preparation: i.preparation
-		});
-		lines.push(`  - ${line}${i.optional ? ' (optional)' : ''}`);
+		const amount = ingredient.amount ? Dec.from(ingredient.amount) : null;
+		const shown = scale ? scaleAmount(amount, scale.base, scale.target) : amount;
+		const quantity = shown ? [shown.toHuman(), ingredient.unit].filter(Boolean).join(' ') : '';
+		const line = ingredientLine({ ...ingredient, quantity });
+		lines.push(`  - ${line}${ingredient.optional ? ' (optional)' : ''}`);
 	}
+
 	lines.push('', 'STEPS');
 	let section = '';
-	r.steps.forEach((s, idx) => {
-		if (s.section && s.section !== section) {
-			section = s.section;
+	recipe.steps.forEach((step, index) => {
+		if (step.sectionTitle && step.sectionTitle !== section) {
+			section = step.sectionTitle;
 			lines.push(`  ${section}:`);
 		}
-		lines.push(`  ${idx + 1}. ${s.text}`);
+		const text = scale
+			? scaledStepLine(step.text, scale.ingredients, scale.base, scale.target)
+			: step.text;
+		lines.push(`  ${index + 1}. ${text}`);
 	});
-	if (r.notes) lines.push('', 'NOTES', r.notes);
-	if (r.source) lines.push('', `Source: ${r.source}`);
-	if (r.sourceAttribution) lines.push(r.sourceAttribution);
+	if (recipe.notes) lines.push('', 'NOTES', recipe.notes);
+	if (recipe.source) lines.push('', `Source: ${recipe.source}`);
+	if (recipe.sourceAttribution) lines.push(recipe.sourceAttribution);
 	return lines.join('\n') + '\n';
-}
-
-/**
- * The recipe as plain text. With `servings` (positive) and a recipe that has
- * base servings, the amounts are scaled in code to those servings and the text
- * says so; without it the amounts are as stored.
- */
-export function recipeToPlainText(r: RecipeDetail, servings?: Dec): string {
-	const base = r.baseServings ? Dec.from(r.baseServings) : null;
-	const target = base?.isPositive() && servings?.isPositive() ? servings : null;
-	const stepIngredients = base && target ? prepareStepIngredients(r.ingredients) : null;
-	return renderPlainRecipe({
-		title: r.title,
-		description: r.description,
-		servings: base ? (target ?? base).toHuman() : '',
-		// Shown only beside the servings, as before.
-		yieldNote: base ? r.yieldNote : '',
-		prepMinutes: r.prepMinutes ? String(r.prepMinutes) : '',
-		cookMinutes: r.cookMinutes ? String(r.cookMinutes) : '',
-		ingredients: r.ingredients.map((i) => {
-			const amount = i.amount ? Dec.from(i.amount) : null;
-			const shown = base && target ? scaleAmount(amount, base, target) : amount;
-			return {
-				quantity: shown ? `${shown.toHuman()}${i.unit ? ' ' + i.unit : ''}` : '',
-				name: i.name,
-				preparation: i.preparation,
-				group: i.groupName,
-				optional: i.optional
-			};
-		}),
-		steps: r.steps.map((s) => ({
-			section: s.sectionTitle,
-			text:
-				base && target && stepIngredients
-					? scaledStepLine(s.text, stepIngredients, base, target)
-					: s.text
-		})),
-		notes: r.notes,
-		source: r.source,
-		sourceAttribution: r.sourceAttribution
-	});
 }

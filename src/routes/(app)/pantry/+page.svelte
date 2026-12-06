@@ -31,23 +31,12 @@
 	let sheet = $state<{ mode: Mode; group?: PantryGroup; lot?: PantryLotView } | null>(null);
 	let opId = $derived<string>(data.operationId);
 
-	// add form state
-	let addName = $state('');
 	let addIngredientId = $state<string | null>(null);
-	let addLabel = $state<string | null>(null);
-	let addCreate = $state(false);
-	let addProposed = $state(false);
-	let addUnit = $state('g');
 	let sheetBusy = $state(false);
 	const dirtyInput = () => !!sheet;
 
 	function openAdd(group?: PantryGroup) {
-		addName = group?.name ?? '';
 		addIngredientId = group?.ingredientId ?? null;
-		addLabel = group?.name ?? null;
-		addCreate = false;
-		addProposed = false;
-		addUnit = group?.lots[0]?.unit ?? 'g';
 		sheet = { mode: 'add', group };
 	}
 	function link(changes: Record<string, string | null>) {
@@ -339,12 +328,10 @@
 					<IngredientAutocomplete
 						inputId="add-name"
 						fieldName="name"
-						bind:name={addName}
+						name={sheet.group?.name ?? ''}
 						bind:ingredientId={addIngredientId}
-						bind:identityLabel={addLabel}
-						bind:createIdentity={addCreate}
-						bind:proposed={addProposed}
-						propose
+						identityLabel={sheet.group?.name}
+						propose="stock"
 					/>
 					{#if !addIngredientId}<p class="hint">
 							Pick a match so stock can be used by recipes, or create it as your own ingredient.
@@ -355,10 +342,8 @@
 				{/if}
 				<StockFields
 					idPrefix="add"
-					bind:unit={addUnit}
+					unit={sheet.group?.lots[0]?.unit ?? 'g'}
 					quantityLabel="Quantity"
-					quantityPlaceholder="500"
-					quantityRequired
 					unitHint="A can or bag is not a known weight — enter the contents if you know them."
 					locationPlaceholder="Fridge, Freezer, Cupboard"
 					locationList="loc-options"

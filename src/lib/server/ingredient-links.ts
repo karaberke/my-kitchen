@@ -2,7 +2,8 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { DbOrTx } from '$lib/server/db';
 import { recipeIngredients, recipes } from '$lib/server/db/schema';
 import { assertIngredientsVisible } from '$lib/server/ingredients';
-import { groupKey, matchIngredientNames, type IngredientMatch } from '$lib/server/ingredient-match';
+import { matchIngredientNames, type IngredientMatch } from '$lib/server/ingredient-match';
+import { normalizeName } from '$lib/shared/text';
 import { withTransaction } from '$lib/server/operations';
 
 export interface UnlinkedGroup {
@@ -26,9 +27,7 @@ export async function listUnlinkedIngredients(
 	userId: string,
 	limit = 100
 ): Promise<UnlinkedGroup[]> {
-	// One row per written name (trimmed), newest first, counted per recipe in SQL.
-	// The group key comes from matchCandidates, which SQL cannot compute, so the
-	// names that share one are merged here, and the limit applies after that.
+	// Apply the limit after written names have been grouped by their normalized spelling.
 	const rows = await dbx.execute<{ name: string; row_count: number; titles: string[] }>(sql`
 		with per_recipe as (
 			select trim(ri.name) as name, r.title, r.updated_at, count(*)::int as row_count
@@ -48,7 +47,7 @@ export async function listUnlinkedIngredients(
 
 	const groups = new Map<string, UnlinkedGroup>();
 	for (const r of rows) {
-		const key = groupKey(r.name);
+		const key = normalizeName(r.name);
 		if (!key) continue;
 		const held = groups.get(key);
 		const group = held ?? { key, name: r.name, rowCount: 0, recipeTitles: [], proposal: null };
@@ -86,7 +85,7 @@ export async function linkIngredientNames(
 ): Promise<{ rows: number; recipes: number }> {
 	const wanted = new Map<string, string>();
 	for (const r of requests) {
-		const key = groupKey(r.name);
+		const key = normalizeName(r.name);
 		if (key) wanted.set(key, r.ingredientId);
 	}
 	if (!wanted.size) return { rows: 0, recipes: 0 };
@@ -107,7 +106,7 @@ export async function linkIngredientNames(
 		const byIngredient = new Map<string, string[]>();
 		const touched = new Set<string>();
 		for (const row of open) {
-			const ingredientId = wanted.get(groupKey(row.name));
+			const ingredientId = wanted.get(normalizeName(row.name));
 			if (!ingredientId) continue;
 			const held = byIngredient.get(ingredientId);
 			if (held) held.push(row.id);

@@ -371,7 +371,7 @@
 		>
 			<input type="hidden" name="operationId" value={data.operationId} />
 			<input type="hidden" name="expectedRecipeRevision" value={preview.revision} />
-			<div class="grid grid-cols-2 gap-3">
+			<div class="grid gap-3" class:grid-cols-2={preview.batches.length > 0}>
 				<div>
 					<label class="label" for="finish-servings">Servings prepared</label>
 					<input
@@ -382,17 +382,19 @@
 						bind:value={servings}
 					/>
 				</div>
-				<div>
-					<label class="label" for="finish-batch">Planned batch</label>
-					<select class="field" id="finish-batch" name="batchId">
-						<option value="">Not from a plan</option>
-						{#each preview.batches as b (b.id)}
-							<option value={b.id}
-								>{b.listName} · {fmtNum(b.remainingServings)} of {fmtNum(b.servings)} servings left</option
-							>
-						{/each}
-					</select>
-				</div>
+				{#if preview.batches.length}
+					<div>
+						<label class="label" for="finish-batch">Planned batch</label>
+						<select class="field" id="finish-batch" name="batchId">
+							<option value="">Not from a plan</option>
+							{#each preview.batches as b (b.id)}
+								<option value={b.id}
+									>{b.listName} · {fmtNum(b.remainingServings)} of {fmtNum(b.servings)} servings left</option
+								>
+							{/each}
+						</select>
+					</div>
+				{/if}
 			</div>
 			{#key preview}
 				<CookItems {preview} />

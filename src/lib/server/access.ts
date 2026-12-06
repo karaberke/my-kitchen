@@ -1,4 +1,5 @@
-import { and, eq, exists, or, sql } from 'drizzle-orm';
+import { and, eq, exists, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { RequestEvent } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
 import type { DbOrTx, Tx } from '$lib/server/db';
@@ -177,6 +178,13 @@ export function recipeReadableBy(userId: string) {
 		exists(
 			sql`(select 1 from ${recipeShares} rs join ${householdMembers} hm on hm.household_id = rs.household_id where rs.recipe_id = ${recipes.id} and hm.user_id = ${userId})`
 		)
+	);
+}
+
+export function recipeMediaReadableBy(userId: string, owner: AnyPgColumn, recipeReference: SQL) {
+	return or(
+		eq(owner, userId),
+		exists(sql`(select 1 from ${recipes} where ${recipeReference} and ${recipeReadableBy(userId)})`)
 	);
 }
 

@@ -1,44 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { matchCandidates } from './ingredient-name';
+import { recipeNameCandidates } from './ingredient-name';
 
-describe('matchCandidates', () => {
+describe('recipeNameCandidates', () => {
 	it('starts with the normalized name', () => {
-		expect(matchCandidates('Sea Salt')[0]).toBe('sea salt');
+		expect(recipeNameCandidates('Sea Salt')[0]).toBe('sea salt');
 	});
 
 	it('offers the name without the text in brackets', () => {
-		expect(matchCandidates('sea salt (fine)')).toContain('sea salt');
+		expect(recipeNameCandidates('sea salt (fine)')).toContain('sea salt');
 	});
 
 	it('offers the name cut at the first comma', () => {
-		expect(matchCandidates('heavy cream, cold')).toContain('heavy cream');
+		expect(recipeNameCandidates('heavy cream, cold')).toContain('heavy cream');
 	});
 
 	it('offers the name with brackets and comma both removed', () => {
-		expect(matchCandidates('flour (plain), sifted')).toContain('flour');
+		expect(recipeNameCandidates('flour (plain), sifted')).toContain('flour');
 	});
 
 	it('offers the singular form', () => {
-		expect(matchCandidates('apples')).toContain('apple');
-		expect(matchCandidates('tomatoes')).toContain('tomato');
-		expect(matchCandidates('berries')).toContain('berry');
+		expect(recipeNameCandidates('apples')).toContain('apple');
+		expect(recipeNameCandidates('tomatoes')).toContain('tomato');
+		expect(recipeNameCandidates('berries')).toContain('berry');
 	});
 
 	it('keeps a name that ends in double s', () => {
-		expect(matchCandidates('cress')).toEqual(['cress']);
+		expect(recipeNameCandidates('cress')).toEqual(['cress']);
 	});
 
 	it('gives no candidate for a name without letters or numbers', () => {
-		expect(matchCandidates('   ')).toEqual([]);
-		expect(matchCandidates('()')).toEqual([]);
+		expect(recipeNameCandidates('   ')).toEqual([]);
+		expect(recipeNameCandidates('()')).toEqual([]);
 	});
 
 	it('lists each candidate one time only', () => {
-		const out = matchCandidates('milk');
+		const out = recipeNameCandidates('milk');
 		expect(out).toEqual([...new Set(out)]);
 	});
 
 	it('does not split a name that holds a choice', () => {
-		expect(matchCandidates('sugar or honey')).not.toContain('sugar');
+		expect(recipeNameCandidates('sugar or honey')).not.toContain('sugar');
 	});
 });

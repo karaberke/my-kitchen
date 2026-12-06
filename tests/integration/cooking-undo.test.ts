@@ -8,13 +8,21 @@ import {
 	purchaseAllocations
 } from '$lib/server/db/schema';
 import { createLot, insertEvent } from '$lib/server/inventory';
-import { catalogIngredientId, createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
-import { addStock, getHistory, getPantryOverview } from '$lib/server/pantry';
+import {
+	catalogIngredientId,
+	createUser,
+	d,
+	makeChickenRecipe,
+	opId,
+	recipeInput,
+	resetDb,
+	stockLot
+} from './helpers';
+import { getHistory, getPantryOverview } from '$lib/server/pantry';
 import { finishCooking, previewCooking } from '$lib/server/cooking';
 import { undoEvent } from '$lib/server/undo';
 import { ReviewConflict } from '$lib/server/errors';
 import { createRecipe, updateRecipe, getRecipeDetail } from '$lib/server/recipes';
-import { recipeInput } from './helpers';
 import { createCustomIngredient } from '$lib/server/ingredients';
 
 async function chickenTotal(householdId: string) {
@@ -54,16 +62,7 @@ describe('cooking, planned batches and undo', () => {
 
 	it('reserves pantry suggestions across repeated ingredient rows and can finish the suggested deductions', async () => {
 		const { alice, chicken, recipe } = await repeatedChickenRecipe();
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(100),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 100, 'g');
 		const preview = await previewCooking(db, alice.ctx, recipe, d(1));
 		expect(preview.items.map((item) => item.suggestions.map((s) => s.take))).toEqual([
 			['60'],
@@ -93,16 +92,7 @@ describe('cooking, planned batches and undo', () => {
 
 	it('reports cumulative lot shortages across cooking rows and preserves pantry stock', async () => {
 		const { alice, chicken, recipe } = await repeatedChickenRecipe();
-		const stock = await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(100),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		const stock = await stockLot(alice.ctx, chicken, 100, 'g');
 		const preview = await previewCooking(db, alice.ctx, recipe, d(1));
 		const suggestion = preview.items[0].suggestions[0];
 		const err = await finishCooking(alice.ctx, {
@@ -156,16 +146,7 @@ describe('cooking, planned batches and undo', () => {
 		const alice = await createUser('Alice');
 		const chicken = await catalogIngredientId('chicken breast');
 		const recipe = await makeChickenRecipe(alice, 'Roast', '400', 4);
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(1000),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 1000, 'g');
 		const [trip] = await db
 			.insert(groceryLists)
 			.values({
@@ -247,16 +228,7 @@ describe('cooking, planned batches and undo', () => {
 		expect(await chickenTotal(alice.householdId)).toBe('700');
 
 		// A later stock addition must survive undo of the cook.
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(300),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 300, 'g');
 		expect(await chickenTotal(alice.householdId)).toBe('1000');
 
 		// undo the cooking: only the 200 g delta and 2 servings come back
@@ -353,16 +325,7 @@ describe('cooking, planned batches and undo', () => {
 		const alice = await createUser('Alice');
 		const chicken = await catalogIngredientId('chicken breast');
 		const recipe = await makeChickenRecipe(alice, 'Roast', '400', 4);
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(500),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 500, 'g');
 		const preview = await previewCooking(db, alice.ctx, recipe, d(4));
 		const cook = await finishCooking(alice.ctx, {
 			operationId: opId(),

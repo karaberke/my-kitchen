@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { db, type DbOrTx, type Tx } from '$lib/server/db';
 import { recipeAttachments, recipes } from '$lib/server/db/schema';
-import { recipeReadableBy } from '$lib/server/access';
+import { recipeMediaReadableBy } from '$lib/server/access';
 import { AppError } from '$lib/server/errors';
 import { withTransaction } from '$lib/server/operations';
 import { MEDIA_SWEEP_BATCH, storage } from '$lib/server/media/storage';
@@ -53,10 +53,6 @@ export async function storeAttachment(
 	return row.id;
 }
 
-/**
- * An attachment is readable by its owner, or by anyone who can read a recipe
- * that points at it — the same rule the recipe itself follows.
- */
 export async function loadReadableAttachment(dbx: DbOrTx, userId: string, attachmentId: string) {
 	const [row] = await dbx
 		.select({
@@ -69,16 +65,18 @@ export async function loadReadableAttachment(dbx: DbOrTx, userId: string, attach
 			ownerUserId: recipeAttachments.ownerUserId
 		})
 		.from(recipeAttachments)
-		.where(eq(recipeAttachments.id, attachmentId))
+		.where(
+			and(
+				eq(recipeAttachments.id, attachmentId),
+				recipeMediaReadableBy(
+					userId,
+					recipeAttachments.ownerUserId,
+					eq(recipes.sourceAttachmentId, recipeAttachments.id)
+				)
+			)
+		)
 		.limit(1);
-	if (!row) return null;
-	if (row.ownerUserId === userId) return row;
-	const [shared] = await dbx
-		.select({ id: recipes.id })
-		.from(recipes)
-		.where(and(eq(recipes.sourceAttachmentId, attachmentId), recipeReadableBy(userId)))
-		.limit(1);
-	return shared ? row : null;
+	return row ?? null;
 }
 
 /** Keep an owned source out of the sweep until the recipe referencing it commits. */

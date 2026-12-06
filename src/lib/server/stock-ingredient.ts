@@ -1,9 +1,8 @@
-import type { IngredientNameForm } from '$lib/shared/ingredient-name';
 import { and, eq } from 'drizzle-orm';
 import type { Tx } from '$lib/server/db';
 import { ingredients } from '$lib/server/db/schema';
 import { AppError } from '$lib/server/errors';
-import { resolveIngredientName, type IdentityHit } from '$lib/server/ingredient-match';
+import { resolveIngredientNames, type IdentityHit } from '$lib/server/ingredient-match';
 import {
 	catalogOrOwnedBy,
 	createCustomIngredient,
@@ -20,8 +19,7 @@ export async function selectStockIngredient(
 	tx: Tx,
 	userId: string,
 	choice: { ingredientId: string | null; newIngredientName: string | null; category?: string },
-	linkedIngredientId: string | null,
-	form: IngredientNameForm = 'recipe-line'
+	linkedIngredientId: string | null
 ): Promise<IdentityHit> {
 	if (choice.ingredientId) {
 		const id = choice.ingredientId.toLowerCase();
@@ -38,14 +36,10 @@ export async function selectStockIngredient(
 		return ingredient;
 	}
 
-	if (!choice.newIngredientName) throw new AppError(400, 'Choose an ingredient or name a new one');
-	const match = await resolveIngredientName(tx, userId, choice.newIngredientName, form);
+	const requestedName = choice.newIngredientName;
+	if (!requestedName) throw new AppError(400, 'Choose an ingredient or name a new one');
+	const match = (await resolveIngredientNames(tx, userId, [requestedName])).get(requestedName);
 	if (match) return match;
-	const { id, name } = await createCustomIngredient(
-		tx,
-		userId,
-		choice.newIngredientName,
-		choice.category
-	);
+	const { id, name } = await createCustomIngredient(tx, userId, requestedName, choice.category);
 	return { ingredientId: id, name };
 }

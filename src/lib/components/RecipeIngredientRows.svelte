@@ -43,9 +43,10 @@
 <script lang="ts">
 	import IngredientAutocomplete from './IngredientAutocomplete.svelte';
 	import Alert from './Alert.svelte';
+	import RecipeRowList from './RecipeRowList.svelte';
 	import { parseAmount } from '$lib/shared/amount-parse';
 	import { UNITS, normalizeUnitInput } from '$lib/shared/units';
-	import { focusRow, move } from '$lib/client/rows';
+	import { focusRow } from '$lib/client/rows';
 	import type { FieldErrors } from '$lib/shared/recipe-input';
 
 	/**
@@ -77,10 +78,6 @@
 		focusRow('ing', Math.max(0, i - 1), 'name');
 		onsettle();
 	}
-	function moveIngredient(from: number, to: number) {
-		rows = move(rows, from, to);
-		onsettle();
-	}
 	function checkAmount(i: number) {
 		const r = parseAmount(rows[i].amount);
 		amountErrors[i] = r.ok ? '' : r.error;
@@ -92,13 +89,6 @@
 		if (norm) rows[i].unit = norm;
 	}
 
-	// Drag & drop (pointer) — keyboard users have the up/down buttons.
-	let dragging = $state<number | null>(null);
-	function onDrop(index: number) {
-		if (dragging === null) return;
-		moveIngredient(dragging, index);
-		dragging = null;
-	}
 	const unitOptions = UNITS.map((u) => ({
 		id: u.id,
 		label: u.plural === u.singular ? u.singular : `${u.singular} / ${u.plural}`
@@ -113,143 +103,101 @@
 		>
 	</div>
 	{#if errors.ingredients}<Alert class="mb-2" kind="error">{errors.ingredients}</Alert>{/if}
-	<ol class="flex flex-col gap-2.5">
-		{#each rows as row, i (row.key)}
-			<li
-				class="card p-3 {dragging === i ? 'opacity-50' : ''}"
-				ondragover={(e) => {
-					if (dragging !== null) e.preventDefault();
-				}}
-				ondrop={(e) => {
-					e.preventDefault();
-					onDrop(i);
-				}}
+	<RecipeRowList bind:rows rowName="ingredient" {onsettle} onremove={removeIngredient}>
+		{#snippet children(row, i)}
+			<div class="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_1fr_1.6fr]">
+				<div>
+					<label class="label" for="ing-{i}-amount">Amount</label>
+					<input
+						class="field {errors[`ing.${i}.amount`] || amountErrors[i] ? 'field-error' : ''}"
+						id="ing-{i}-amount"
+						name="ing.{i}.amount"
+						bind:value={row.amount}
+						inputmode="decimal"
+						placeholder="500"
+						onblur={() => checkAmount(i)}
+						aria-invalid={!!(errors[`ing.${i}.amount`] || amountErrors[i])}
+					/>
+					{#if errors[`ing.${i}.amount`] || amountErrors[i]}<p class="error-text">
+							{errors[`ing.${i}.amount`] ?? amountErrors[i]}
+						</p>{/if}
+				</div>
+				<div>
+					<label class="label" for="ing-{i}-unit">Unit</label>
+					<input
+						class="field {errors[`ing.${i}.unit`] ? 'field-error' : ''}"
+						id="ing-{i}-unit"
+						name="ing.{i}.unit"
+						bind:value={row.unit}
+						list="unit-options"
+						placeholder="g"
+						onblur={() => normaliseUnit(i)}
+						aria-invalid={!!errors[`ing.${i}.unit`]}
+					/>
+					{#if errors[`ing.${i}.unit`]}<p class="error-text">
+							{errors[`ing.${i}.unit`]}
+						</p>{/if}
+				</div>
+				<div>
+					<label class="label" for="ing-{i}-name">Ingredient</label>
+					<IngredientAutocomplete
+						inputId="ing-{i}-name"
+						fieldName="ing.{i}.name"
+						bind:name={row.name}
+						bind:ingredientId={row.ingredientId}
+						bind:identityLabel={row.identityLabel}
+						bind:createIdentity={row.createIdentity}
+						bind:proposed={row.proposed}
+						propose="recipe"
+						onenter={() => focusRow('ing', i, 'preparation')}
+					/>
+					{#if errors[`ing.${i}.name`]}<p class="error-text">
+							{errors[`ing.${i}.name`]}
+						</p>{/if}
+				</div>
+				<div class="sm:col-span-2">
+					<label class="label" for="ing-{i}-preparation">Preparation / original wording</label>
+					<input
+						class="field"
+						id="ing-{i}-preparation"
+						name="ing.{i}.preparation"
+						bind:value={row.preparation}
+						placeholder="diced, or “1 can (400 ml)”"
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								addIngredient(i);
+							}
+						}}
+					/>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="label" for="ing-{i}-group"
+						>Group <span class="font-normal text-sage">(optional)</span></label
+					>
+					<input
+						class="field"
+						id="ing-{i}-group"
+						name="ing.{i}.group"
+						bind:value={row.group}
+						placeholder="Dough, Topping…"
+						list="group-options"
+					/>
+				</div>
+			</div>
+		{/snippet}
+		{#snippet options(row, i)}
+			<label class="flex min-h-9 items-center gap-2 text-[12.5px]"
+				><input
+					type="checkbox"
+					name="ing.{i}.optional"
+					bind:checked={row.optional}
+					class="h-4 w-4 accent-leaf"
+				/> Optional</label
 			>
-				<div class="flex items-start gap-2">
-					<button
-						type="button"
-						class="icon-btn mt-6 cursor-grab touch-none"
-						draggable="true"
-						ondragstart={() => (dragging = i)}
-						ondragend={() => (dragging = null)}
-						aria-label="Drag to reorder ingredient {i + 1}"
-						title="Drag to reorder">⋮⋮</button
-					>
-					<div class="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_1fr_1.6fr]">
-						<div>
-							<label class="label" for="ing-{i}-amount">Amount</label>
-							<input
-								class="field {errors[`ing.${i}.amount`] || amountErrors[i] ? 'field-error' : ''}"
-								id="ing-{i}-amount"
-								name="ing.{i}.amount"
-								bind:value={row.amount}
-								inputmode="decimal"
-								placeholder="500"
-								onblur={() => checkAmount(i)}
-								aria-invalid={!!(errors[`ing.${i}.amount`] || amountErrors[i])}
-							/>
-							{#if errors[`ing.${i}.amount`] || amountErrors[i]}<p class="error-text">
-									{errors[`ing.${i}.amount`] ?? amountErrors[i]}
-								</p>{/if}
-						</div>
-						<div>
-							<label class="label" for="ing-{i}-unit">Unit</label>
-							<input
-								class="field {errors[`ing.${i}.unit`] ? 'field-error' : ''}"
-								id="ing-{i}-unit"
-								name="ing.{i}.unit"
-								bind:value={row.unit}
-								list="unit-options"
-								placeholder="g"
-								onblur={() => normaliseUnit(i)}
-								aria-invalid={!!errors[`ing.${i}.unit`]}
-							/>
-							{#if errors[`ing.${i}.unit`]}<p class="error-text">
-									{errors[`ing.${i}.unit`]}
-								</p>{/if}
-						</div>
-						<div>
-							<label class="label" for="ing-{i}-name">Ingredient</label>
-							<IngredientAutocomplete
-								inputId="ing-{i}-name"
-								fieldName="ing.{i}.name"
-								bind:name={row.name}
-								bind:ingredientId={row.ingredientId}
-								bind:identityLabel={row.identityLabel}
-								bind:createIdentity={row.createIdentity}
-								bind:proposed={row.proposed}
-								propose
-								onenter={() => focusRow('ing', i, 'preparation')}
-							/>
-							{#if errors[`ing.${i}.name`]}<p class="error-text">
-									{errors[`ing.${i}.name`]}
-								</p>{/if}
-						</div>
-						<div class="sm:col-span-2">
-							<label class="label" for="ing-{i}-preparation">Preparation / original wording</label>
-							<input
-								class="field"
-								id="ing-{i}-preparation"
-								name="ing.{i}.preparation"
-								bind:value={row.preparation}
-								placeholder="diced, or “1 can (400 ml)”"
-								onkeydown={(e) => {
-									if (e.key === 'Enter') {
-										e.preventDefault();
-										addIngredient(i);
-									}
-								}}
-							/>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="label" for="ing-{i}-group"
-								>Group <span class="font-normal text-sage">(optional)</span></label
-							>
-							<input
-								class="field"
-								id="ing-{i}-group"
-								name="ing.{i}.group"
-								bind:value={row.group}
-								placeholder="Dough, Topping…"
-								list="group-options"
-							/>
-						</div>
-					</div>
-				</div>
-				<div class="mt-2 flex flex-wrap items-center gap-2 pl-11">
-					<label class="flex min-h-9 items-center gap-2 text-[12.5px]"
-						><input
-							type="checkbox"
-							name="ing.{i}.optional"
-							bind:checked={row.optional}
-							class="h-4 w-4 accent-leaf"
-						/> Optional</label
-					>
-					<span class="flex-1"></span>
-					<button
-						type="button"
-						class="icon-btn"
-						onclick={() => moveIngredient(i, i - 1)}
-						disabled={i === 0}
-						aria-label="Move ingredient {i + 1} up">↑</button
-					>
-					<button
-						type="button"
-						class="icon-btn"
-						onclick={() => moveIngredient(i, i + 1)}
-						disabled={i === rows.length - 1}
-						aria-label="Move ingredient {i + 1} down">↓</button
-					>
-					<button
-						type="button"
-						class="icon-btn text-brick-dark"
-						onclick={() => removeIngredient(i)}
-						aria-label="Remove ingredient {i + 1}">✕</button
-					>
-				</div>
-			</li>
-		{/each}
-	</ol>
+			<span class="flex-1"></span>
+		{/snippet}
+	</RecipeRowList>
 	<button type="button" class="btn-secondary btn-sm mt-2.5" onclick={() => addIngredient()}
 		>+ Add ingredient</button
 	>

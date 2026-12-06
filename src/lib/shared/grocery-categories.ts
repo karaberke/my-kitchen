@@ -20,3 +20,7 @@ export const OTHER_CATEGORY: GroceryCategory = 'Other';
 export function isGroceryCategory(value: string): value is GroceryCategory {
 	return (GROCERY_CATEGORIES as readonly string[]).includes(value);
 }
+
+export function groceryCategoryOrOther(category: string): GroceryCategory {
+	return isGroceryCategory(category) ? category : OTHER_CATEGORY;
+}

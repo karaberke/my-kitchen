@@ -15,6 +15,29 @@ async function stock(page: Page, name: string, quantity: string, unit: string) {
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+test('adding a qualified pantry name after blur preserves its ingredient identity', async ({
+	page
+}) => {
+	await register(page, 'Alex');
+	await page.goto('/pantry');
+	await page.getByRole('button', { name: '+ Add stock' }).click();
+	const name = page.getByRole('combobox', { name: 'Ingredient', exact: true });
+	const quantity = page.getByLabel('Quantity', { exact: true });
+	await name.fill('milk');
+	await quantity.click();
+	await expect(page.getByText(/Proposed: milk/)).toBeVisible();
+
+	await name.fill('milk (powder)');
+	const proposal = page.waitForResponse((response) => response.url().includes('ingredientMatch'));
+	await quantity.click();
+	await (await proposal).finished();
+	await quantity.fill('100');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByText('milk (powder)', { exact: true })).toBeVisible();
+	await expect(page.getByText('milk', { exact: true })).toHaveCount(0);
+});
+
 test('a grocery purchase joins existing pantry stock under its catalog name', async ({ page }) => {
 	await register(page, 'Nadia');
 	await stock(page, 'chicken breast', '100', 'g');
@@ -45,6 +68,7 @@ test('substitute allocations show the lot unit and deduct that amount from the l
 	await stock(page, 'chicken thigh', '1', 'kg');
 	await page.goto(`/recipes/${recipeId}/cook`);
 	await page.getByRole('button', { name: 'Finish & update pantry' }).click();
+	await expect(page.getByRole('combobox', { name: 'Planned batch' })).toHaveCount(0);
 	await page.getByText('Substitute or note', { exact: true }).click();
 	await page.getByLabel('Used a different ingredient').fill('chicken thigh');
 	await page

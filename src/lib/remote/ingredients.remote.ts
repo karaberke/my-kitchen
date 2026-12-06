@@ -13,7 +13,10 @@ export const ingredientSuggestions = query(
 );
 
 /** The catalog match the app proposes for one written name, or null. */
-export const ingredientMatch = query(z.object({ name: z.string() }), remote(matchIngredient));
+export const ingredientMatch = query(
+	z.object({ name: z.string(), stock: z.boolean().optional() }),
+	remote(matchIngredient)
+);
 
 /**
  * The assistant's pick among the catalog candidates for names the strict

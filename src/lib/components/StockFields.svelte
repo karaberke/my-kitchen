@@ -3,26 +3,14 @@
 	import { UNITS } from '$lib/shared/units';
 	import { LOCATION_MAX_CHARS } from '$lib/shared/text';
 
-	/**
-	 * The fields that put stock into the pantry: how much, in which unit, where
-	 * it goes and by when to use it. The add sheet, the grocery purchase sheet
-	 * and the scan confirmation share them; each names its own quantity field,
-	 * so the server actions read the same form keys as before.
-	 *
-	 * Ids are `<idPrefix>-qty`, `-unit`, `-loc` and `-exp`. `children` render
-	 * as extra cells between the unit and the location, inside the same grid.
-	 */
 	let {
 		idPrefix,
 		quantity = $bindable(''),
 		unit = $bindable(''),
 		quantityName = 'quantity',
 		quantityLabel,
-		quantityPlaceholder,
-		quantityRequired = false,
 		unitPlaceholder,
 		unitHint,
-		locationLabel = 'Location',
 		locationPlaceholder,
 		locationList,
 		expiresHint,
@@ -33,12 +21,9 @@
 		unit?: string;
 		quantityName?: string;
 		quantityLabel: string;
-		quantityPlaceholder?: string;
-		quantityRequired?: boolean;
 		/** When set the unit must be chosen: this text is the disabled first option. */
 		unitPlaceholder?: string;
 		unitHint?: string;
-		locationLabel?: string;
 		locationPlaceholder: string;
 		/** The id of a `<datalist>` that suggests locations. */
 		locationList?: string;
@@ -55,8 +40,8 @@
 			id="{idPrefix}-qty"
 			name={quantityName}
 			inputmode="decimal"
-			required={quantityRequired}
-			placeholder={quantityPlaceholder}
+			required
+			placeholder="500"
 			bind:value={quantity}
 		/>
 	</div>
@@ -78,7 +63,7 @@
 	</div>
 	{@render children?.()}
 	<div>
-		<label class="label" for="{idPrefix}-loc">{locationLabel}</label>
+		<label class="label" for="{idPrefix}-loc">Location</label>
 		<input
 			class="field"
 			id="{idPrefix}-loc"

@@ -8,10 +8,16 @@ import {
 	ensurePersonalHousehold,
 	listMemberships
 } from '$lib/server/households';
-import { addStock } from '$lib/server/pantry';
 import { addChecklistItem } from '$lib/server/grocery/checklist';
 import { recipes, userPreferences } from '$lib/server/db/schema';
-import { catalogIngredientId, createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
+import {
+	catalogIngredientId,
+	createUser,
+	makeChickenRecipe,
+	opId,
+	resetDb,
+	stockLot
+} from './helpers';
 
 async function count(table: string, householdId: string): Promise<number> {
 	const rows = await db.execute<{ n: number }>(
@@ -39,16 +45,7 @@ describe('deleteHousehold', () => {
 		const chicken = await catalogIngredientId('chicken breast');
 		const recipeId = await makeChickenRecipe(alice, 'Roast', '400');
 		// add_stock creates stock_lot + inventory_event + inventory_movement (movement -> lot is RESTRICT)
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(1000),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 1000, 'g');
 		await addChecklistItem(alice.ctx, { name: 'Rice', operationId: opId() });
 
 		expect(await count('stock_lot', alice.householdId)).toBeGreaterThan(0);

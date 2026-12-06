@@ -5,6 +5,7 @@ import {
 	catalogIngredientId,
 	createUser,
 	d,
+	joinHousehold,
 	makeChickenRecipe,
 	recipeInput,
 	requestAs,
@@ -32,6 +33,7 @@ import {
 	setMemberRole
 } from '$lib/server/households';
 import { assertMember } from '$lib/server/access';
+import { loadReadableAttachment, storeAttachment } from '$lib/server/media/attachments';
 import { asAppError, isInvalidTextRepresentation } from '$lib/server/errors';
 import { getPantryOverview } from '$lib/server/pantry';
 import { searchIngredients, createCustomIngredient } from '$lib/server/ingredients';
@@ -46,6 +48,32 @@ describe('identity, ownership and isolation', () => {
 		const members = await listMembers(db, alice.householdId);
 		expect(members).toHaveLength(1);
 		expect(members[0].role).toBe('owner');
+	});
+
+	it('allows a source file to its uploader and to members while its recipe is shared', async () => {
+		const alice = await createUser('Alice');
+		const bob = await createUser('Bob');
+		await joinHousehold(bob, alice);
+		const attachmentId = await storeAttachment(alice.id, {
+			bytes: Buffer.from('<p>Original recipe</p>'),
+			filename: 'source.html',
+			kind: 'html'
+		});
+		expect(await loadReadableAttachment(db, alice.id, attachmentId)).toMatchObject({
+			id: attachmentId
+		});
+		expect(await loadReadableAttachment(db, bob.id, attachmentId)).toBeNull();
+		const recipeId = await createRecipe(
+			alice.id,
+			recipeInput({ status: 'draft', ingredients: [] }),
+			null,
+			attachmentId
+		);
+		expect(await loadReadableAttachment(db, bob.id, attachmentId)).toMatchObject({
+			id: attachmentId
+		});
+		await setRecipeShare(alice.id, recipeId, alice.householdId, false);
+		expect(await loadReadableAttachment(db, bob.id, attachmentId)).toBeNull();
 	});
 
 	it('denies direct access to another user’s private recipe and allows it once shared with a common household', async () => {

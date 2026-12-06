@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '$lib/server/db';
 import { catalogIngredientId, createUser, resetDb } from './helpers';
-import { resolveIngredientName, proposeFromProductTitle } from '$lib/server/ingredient-match';
+import { resolveIngredientNames, proposeFromProductTitle } from '$lib/server/ingredient-match';
 import { createCustomIngredient, searchIngredients } from '$lib/server/ingredients';
 import { RESOLVE_CASES, SCAN_CASES, DROPDOWN_CASES } from './ingredient-match-cases';
 
@@ -12,8 +12,13 @@ describe('ingredient evaluation set', () => {
 		const user = await createUser('Alice');
 		let wrong = 0;
 		let missed = 0;
+		const matches = await resolveIngredientNames(
+			db,
+			user.id,
+			RESOLVE_CASES.map((c) => c.input)
+		);
 		for (const c of RESOLVE_CASES) {
-			const hit = await resolveIngredientName(db, user.id, c.input);
+			const hit = matches.get(c.input);
 			if (c.expected === null) {
 				if (hit) {
 					wrong++;

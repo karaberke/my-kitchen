@@ -7,7 +7,8 @@ import {
 	joinHousehold,
 	makeChickenRecipe,
 	recipeInput,
-	resetDb
+	resetDb,
+	stockLot
 } from './helpers';
 import {
 	createRecipe,
@@ -28,8 +29,6 @@ import {
 	createInvite,
 	setActiveHousehold
 } from '$lib/server/households';
-import { addStock } from '$lib/server/pantry';
-import { opId } from './helpers';
 
 describe('recipes', () => {
 	it('restores complete recipes as active and incomplete archived edits as drafts', async () => {
@@ -150,16 +149,7 @@ describe('recipes', () => {
 				]
 			})
 		);
-		await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(1),
-			unit: 'kg',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		await stockLot(alice.ctx, chicken, 1, 'kg');
 		const detail = await getRecipeDetail(db, alice.id, id, alice.householdId);
 		expect(detail.ingredients[0].stockAvailable).toBe('1000');
 		expect(detail.ingredients[0].amount).toBe('500');

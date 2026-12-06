@@ -1,10 +1,10 @@
-import { eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
-import { db, type DbOrTx } from '$lib/server/db';
+import { db, inPgArray, type DbOrTx } from '$lib/server/db';
 import { requireUserApi } from '$lib/server/access';
 import { ingredientAliases, ingredients } from '$lib/server/db/schema';
 import { catalogOrOwnedBy, INGREDIENT_NAME_MAX } from '$lib/server/ingredients';
-import { matchCandidates, type IngredientNameForm } from '$lib/shared/ingredient-name';
+import { recipeNameCandidates, wholeNameCandidates } from '$lib/shared/ingredient-name';
 import { isAttributeWord } from '$lib/shared/ingredient-attributes';
 import { normalizeName } from '$lib/shared/text';
 
@@ -19,15 +19,7 @@ export interface IngredientMatch {
 /** Same words in any order, so "sea salt fine" reaches the alias "fine sea salt". */
 const wordKey = (normalized: string) => normalized.split(' ').sort().join(' ');
 
-/** One canonical name or curated alias of an identity the user can see. */
-export interface IdentityRow {
-	id: string;
-	name: string;
-	/** the normalized name or alias */
-	text: string;
-	matchedOn: 'name' | 'alias';
-	fromCatalog: boolean;
-}
+type IdentityRow = Awaited<ReturnType<typeof loadIdentities>>[number];
 
 /** An identity chosen for the user, with its canonical name. */
 export interface IdentityHit {
@@ -35,49 +27,33 @@ export interface IdentityHit {
 	name: string;
 }
 
-/**
- * Every name and alias of the catalog and of the user's own identities; a null
- * user reads the shared catalog only. The catalog is small (a few hundred rows),
- * so callers read it whole and compare here; that allows rules SQL cannot index for.
- */
-export async function loadIdentities(dbx: DbOrTx, userId: string | null): Promise<IdentityRow[]> {
+/** A null user sees only the catalog. Exact lookups can restrict both indexed name columns. */
+async function loadIdentities(dbx: DbOrTx, userId: string | null, texts?: string[]) {
 	const scope = userId === null ? isNull(ingredients.ownerUserId) : catalogOrOwnedBy(userId);
-	const [nameRows, aliasRows] = await Promise.all([
-		dbx
-			.select({
-				id: ingredients.id,
-				name: ingredients.name,
-				normalized: ingredients.nameNormalized,
-				ownerUserId: ingredients.ownerUserId
-			})
-			.from(ingredients)
-			.where(scope),
-		dbx
-			.select({
-				id: ingredients.id,
-				name: ingredients.name,
-				normalized: ingredientAliases.aliasNormalized,
-				ownerUserId: ingredients.ownerUserId
-			})
-			.from(ingredientAliases)
-			.innerJoin(ingredients, eq(ingredients.id, ingredientAliases.ingredientId))
-			.where(scope)
-	]);
-	const rows: IdentityRow[] = [];
-	for (const [list, matchedOn] of [
-		[nameRows, 'name'],
-		[aliasRows, 'alias']
-	] as const) {
-		for (const r of list)
-			rows.push({
-				id: r.id,
-				name: r.name,
-				text: r.normalized,
-				matchedOn,
-				fromCatalog: !r.ownerUserId
-			});
-	}
-	return rows;
+	const identity = {
+		id: ingredients.id,
+		name: ingredients.name,
+		category: ingredients.category,
+		fromCatalog: sql<boolean>`${ingredients.ownerUserId} is null`
+	};
+	const names = dbx
+		.select({
+			...identity,
+			text: ingredients.nameNormalized,
+			matchedOn: sql<IngredientMatch['matchedOn']>`'name'`
+		})
+		.from(ingredients)
+		.where(and(scope, texts && inPgArray(ingredients.nameNormalized, texts)));
+	const aliases = dbx
+		.select({
+			...identity,
+			text: ingredientAliases.aliasNormalized,
+			matchedOn: sql<IngredientMatch['matchedOn']>`'alias'`
+		})
+		.from(ingredientAliases)
+		.innerJoin(ingredients, eq(ingredients.id, ingredientAliases.ingredientId))
+		.where(and(scope, texts && inPgArray(ingredientAliases.aliasNormalized, texts)));
+	return names.unionAll(aliases);
 }
 
 /** A catalog entry beats a private one, and a name beats an alias. */
@@ -94,11 +70,13 @@ function add(index: Map<string, IdentityRow>, key: string, entry: IdentityRow) {
 }
 
 /** The catalog match proposed for one written name, or null; the remote `ingredientMatch` query. */
-export async function matchIngredient(event: RequestEvent, arg: { name: string }) {
+export async function matchIngredient(event: RequestEvent, arg: { name: string; stock?: boolean }) {
 	const user = requireUserApi(event);
-	const name = arg.name.slice(0, INGREDIENT_NAME_MAX);
+	const name = arg.stock ? arg.name : arg.name.slice(0, INGREDIENT_NAME_MAX);
 	if (!name.trim()) return { match: null };
-	const matches = await matchIngredientNames(db, user.id, [name]);
+	const matches = arg.stock
+		? await resolveIngredientNames(db, user.id, [name])
+		: await matchIngredientNames(db, user.id, [name]);
 	return { match: matches.get(name) ?? null };
 }
 
@@ -125,7 +103,7 @@ export async function matchIngredientNames(
 	}
 
 	for (const raw of names) {
-		for (const candidate of matchCandidates(raw)) {
+		for (const candidate of recipeNameCandidates(raw)) {
 			const hit = exact.get(candidate) ?? byWords.get(wordKey(candidate));
 			if (!hit) continue;
 			out.set(raw, {
@@ -140,51 +118,22 @@ export async function matchIngredientNames(
 	return out;
 }
 
-/** Unlinked names are grouped by this key, so one confirmation serves every row. */
-export function groupKey(name: string): string {
-	return matchCandidates(name)[0] ?? '';
-}
-
-/**
- * The identity a typed name stands for, only when there is no doubt: one of
- * its `matchCandidates` equals a canonical name or curated alias, and all the
- * equal texts belong to one identity. Where a private identity has the same
- * text as a catalog one, the catalog wins. No word order, containment or typo
- * rule applies here, because a wrong stored link is worse than a new one.
- */
-export async function resolveIngredientName(
-	dbx: DbOrTx,
-	userId: string,
-	name: string,
-	form: IngredientNameForm = 'recipe-line'
-): Promise<IdentityHit | null> {
-	return (await resolveIngredientNames(dbx, userId, [name], form)).get(name) ?? null;
-}
-
-/**
- * `resolveIngredientName` for many names, with one read of the identities. A
- * null user resolves against the shared catalog only.
- */
+/** Exact names or curated aliases must identify just one ingredient. Catalog matches take precedence per spelling. */
 export async function resolveIngredientNames(
 	dbx: DbOrTx,
 	userId: string | null,
 	names: string[],
-	form: IngredientNameForm = 'recipe-line'
-): Promise<Map<string, IdentityHit | null>> {
-	const out = new Map<string, IdentityHit | null>(names.map((n) => [n, null]));
-	// Too long to be a name; the caller's own validation rejects it.
+	candidatesFor = wholeNameCandidates
+) {
+	const out = new Map<string, (IdentityHit & { category: string }) | null>(
+		names.map((n) => [n, null])
+	);
 	const open = names
 		.filter((n) => n.trim().length <= INGREDIENT_NAME_MAX)
-		.map((n) => [n, matchCandidates(n, form)] as const)
-		.filter(([, candidates]) => candidates.length);
-	if (!open.length) return out;
-	// Every identity per text, not only the best one: two identities with an equal text are a doubt.
-	const byText = new Map<string, IdentityRow[]>();
-	for (const row of await loadIdentities(dbx, userId)) {
-		const held = byText.get(row.text);
-		if (held) held.push(row);
-		else byText.set(row.text, [row]);
-	}
+		.map((n) => [n, candidatesFor(n)] as const);
+	const texts = [...new Set(open.flatMap(([, candidates]) => candidates))];
+	if (!texts.length) return out;
+	const byText = Map.groupBy(await loadIdentities(dbx, userId, texts), (row) => row.text);
 	for (const [name, candidates] of open) {
 		const found = new Map<string, IdentityRow>();
 		for (const candidate of candidates) {
@@ -194,7 +143,7 @@ export async function resolveIngredientNames(
 		}
 		if (found.size !== 1) continue;
 		const [hit] = found.values();
-		out.set(name, { ingredientId: hit.id, name: hit.name });
+		out.set(name, { ingredientId: hit.id, name: hit.name, category: hit.category });
 	}
 	return out;
 }

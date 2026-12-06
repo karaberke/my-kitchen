@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '$lib/server/db';
-import { catalogIngredientId, createUser, d, makeChickenRecipe, opId, resetDb } from './helpers';
-import { addStock, getPantryOverview, consistencyCheck } from '$lib/server/pantry';
+import {
+	catalogIngredientId,
+	createUser,
+	d,
+	makeChickenRecipe,
+	opId,
+	resetDb,
+	stockLot
+} from './helpers';
+import { getPantryOverview, consistencyCheck } from '$lib/server/pantry';
 import { finishCooking, previewCooking } from '$lib/server/cooking';
 import { acceptInvite, createInvite } from '$lib/server/households';
 import { setRecipeShare } from '$lib/server/recipes';
@@ -17,16 +25,7 @@ describe('concurrent deductions', () => {
 		const chicken = await catalogIngredientId('chicken breast');
 		const recipe = await makeChickenRecipe(alice, 'Big roast', '400');
 		await setRecipeShare(alice.id, recipe, alice.householdId, true);
-		const { result } = await addStock(alice.ctx, {
-			operationId: opId(),
-			ingredientId: chicken,
-			newIngredientName: null,
-			quantity: d(600),
-			unit: 'g',
-			location: '',
-			expiresOn: null,
-			note: ''
-		});
+		const { result } = await stockLot(alice.ctx, chicken, 600, 'g');
 		const preview = await previewCooking(db, alice.ctx, recipe, d(4));
 		const item = preview.items[0];
 		expect(item.suggestions[0].lotId).toBe(result.lotId);

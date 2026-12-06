@@ -13,7 +13,7 @@
 		identityLabel = $bindable<string | null>(null),
 		createIdentity = $bindable(false),
 		proposed = $bindable(false),
-		propose = false,
+		propose,
 		inputId,
 		fieldName,
 		ingredientIdName,
@@ -27,8 +27,8 @@
 		createIdentity?: boolean;
 		/** the current match came from the app, not from a choice of the user */
 		proposed?: boolean;
-		/** ask the catalog for a match when the field loses the focus */
-		propose?: boolean;
+		/** Stock names retain qualifiers. Recipe lines may include preparation instructions. */
+		propose?: 'recipe' | 'stock';
 		inputId: string;
 		fieldName: string;
 		ingredientIdName?: string;
@@ -116,7 +116,7 @@
 		const q = name.trim();
 		if (!propose || ingredientId || createIdentity || q.length < 2) return;
 		try {
-			const data = await fetchFresh(ingredientMatch({ name: q }));
+			const data = await fetchFresh(ingredientMatch({ name: q, stock: propose === 'stock' }));
 			// The field may have changed while the answer was on its way.
 			if (!data.match || ingredientId || createIdentity || name.trim() !== q) return;
 			ingredientId = data.match.ingredientId;
@@ -165,7 +165,10 @@
 		autocomplete="off"
 		{placeholder}
 		bind:value={name}
-		oninput={(e) => search(e.currentTarget.value)}
+		oninput={(e) => {
+			if (propose === 'stock' && proposed) clearIdentity();
+			search(e.currentTarget.value);
+		}}
 		onkeydown={onKey}
 		onfocus={() => {
 			clearTimeout(blurTimer);

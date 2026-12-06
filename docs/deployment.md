@@ -324,10 +324,8 @@ curl -sI https://kitchen.example.com/_app/immutable/<hashed file> | grep -i -E '
 | `no-verify` | TLS, certificate **not** checked. Self-signed or private-CA servers only — it stops passive sniffing, not an active man-in-the-middle. |
 | (empty)     | No TLS. Only for a database on a trusted local network, e.g. the bundled `db` container.                                               |
 
-Note that `postgres.js` reads the bare string `require` as "encrypt but do not
-check the certificate", so the app converts these values into explicit TLS
-options (`src/lib/server/db/ssl.ts`, mirrored for the maintenance scripts in
-`scripts/db-ssl.mjs`). Both must agree; there is a unit test for the mapping.
+`postgres.js` skips certificate verification when passed the string `require`.
+The app and maintenance scripts use `scripts/db-ssl.mjs` to set verification explicitly.
 
 ## ADDRESS_HEADER
 

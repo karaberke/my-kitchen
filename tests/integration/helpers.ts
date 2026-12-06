@@ -9,6 +9,7 @@ import { acceptInvite, createInvite, listMemberships } from '$lib/server/househo
 import { Dec } from '$lib/shared/decimal';
 import type { ActorContext } from '$lib/server/access';
 import { createRecipe } from '$lib/server/recipes';
+import { addStock } from '$lib/server/pantry';
 import type { ValidRecipe } from '$lib/shared/recipe-input';
 import { sslOptions } from '$lib/server/db/ssl';
 import { assertTestDatabaseName, assertTestDatabaseUrl } from '../../scripts/test-database.mjs';
@@ -36,7 +37,7 @@ export async function holdDatabaseTransaction(
 ) {
 	const control = postgres(assertTestDatabaseUrl(process.env.DATABASE_URL), {
 		max: 2,
-		ssl: sslOptions(process.env.DATABASE_SSL ?? ''),
+		ssl: sslOptions(process.env.DATABASE_SSL),
 		onnotice: () => {}
 	});
 	const ready = Promise.withResolvers<number>();
@@ -137,6 +138,19 @@ export function opId(): string {
 }
 
 export const d = (s: string | number) => Dec.from(s);
+
+export function stockLot(ctx: ActorContext, ingredientId: string, quantity: number, unit: string) {
+	return addStock(ctx, {
+		operationId: opId(),
+		ingredientId,
+		newIngredientName: null,
+		quantity: d(quantity),
+		unit,
+		location: '',
+		expiresOn: null,
+		note: ''
+	});
+}
 
 export function recipeInput(
 	partial: Partial<ValidRecipe> & { ingredients: ValidRecipe['ingredients'] }

@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
@@ -25,6 +27,11 @@ export const db = drizzle(client, { schema });
 export type Db = typeof db;
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export type DbOrTx = Db | Tx;
+
+/** An unbounded list of names or IDs uses one bind parameter. */
+export function inPgArray(column: AnyPgColumn<{ data: string }>, values: readonly string[]) {
+	return sql`${column} = any(${sql.param(values)})`;
+}
 
 export async function closeDb(): Promise<void> {
 	await client.end({ timeout: 5 });
