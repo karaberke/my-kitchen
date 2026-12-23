@@ -3,12 +3,14 @@
 Self-hosted recipes, a shared grocery checklist and pantry tracking for your household.
 Plan meals from your recipes, see what is missing from the pantry, shop, cook, and keep stock in sync across everyone's phones.
 
+What happens if we both check off the same two 400 g cans of chickpeas at once? The pantry gets 800 g. The [second check](src/lib/server/grocery/checklist.ts#L256-L264) waits for the first one to finish, sees the item is already checked and skips the purchase. [Read the test](tests/integration/checklist.test.ts#L333-L362) or [run it locally](#test-simultaneous-checks).
+
 ## Self-host
 
 You need Docker (Engine or Desktop) with Compose v2.
 
 ```sh
-git clone https://github.com/YOUR-GITHUB-USER/my-kitchen.git && cd my-kitchen
+git clone https://github.com/karaberke/my-kitchen.git && cd my-kitchen
 cp .env.example .env
 openssl rand -base64 32      # paste the output as BETTER_AUTH_SECRET
 ```
@@ -154,7 +156,17 @@ pnpm dev               # http://localhost:5173
 | `pnpm db:generate`                                               | new migration after editing `src/lib/server/db/schema.ts` |
 | `pnpm seed:perf`, `pnpm measure -- --base http://localhost:3003` | performance dataset and timings                           |
 
-Create the test database once: `docker compose -f compose.dev.yaml -p my-kitchen-dev exec db psql -U recipe -d recipe_dev -c 'create database recipe_test'`, then `pnpm db:migrate:test`.
+### Test simultaneous checks
+
+After `pnpm install` and `pnpm db:dev`, wait for PostgreSQL to start. Use a disposable `recipe_test` database. The integration tests clear its data before each test. Run the first command only when creating the database.
+
+```sh
+docker compose -f compose.dev.yaml -p my-kitchen-dev exec db psql -U recipe -d recipe_dev -c 'create database recipe_test'
+pnpm db:migrate:test
+pnpm test:integration tests/integration/checklist.test.ts -t 'stocks one lot across simultaneous checks'
+```
+
+The test repeats the first request and checks that the database still shows one purchase and 800 g of chickpeas.
 
 ## Documentation
 
@@ -163,4 +175,5 @@ Create the test database once: `docker compose -f compose.dev.yaml -p my-kitchen
 - [Barcode scanning](docs/design-decisions.md#barcode-scanning) – why the camera needs https, which product databases are used and how they are configured, and what is cached
 - Deleting a person and their data: `pnpm delete-user <email> --dry-run`, see [Deployment](docs/deployment.md#deleting-a-person-and-their-data)
 - [Design decisions](docs/design-decisions.md) – ownership, the household checklist, transaction invariants, cache policy, deferred features
+- In a [September 2026 local benchmark](https://github.com/karaberke/my-kitchen/blob/04a3e87e77b1de8a934a66f43e166aae76c392a0/docs/phase-1-measurements.md#L15-L29), batching writes cut the SQL statements needed to refresh a 40-line grocery list draft from 130 to 13.
 - [Measurements](docs/measurements.md) – dataset, query counts, payload sizes, latencies, verification runs
